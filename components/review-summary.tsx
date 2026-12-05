@@ -1,20 +1,14 @@
 import { animate } from 'animejs';
 import { useEffect, useRef, useState } from 'react';
 import type { buildReview } from '../lib/review/analyse-game';
-import { classes, type Classification } from '../lib/review/classify';
+import type { Classification } from '../lib/review/classify';
 import { expectedPoints } from '../lib/review/math';
 import type { ImportedGame } from '../lib/import/pgn';
 import { gradeGuide } from '../lib/review/grade-guide';
+import { gradeColors, MoveGradeBadge } from './move-grade-badge';
 
 export type Analysis = Awaited<ReturnType<typeof buildReview>>;
-export const symbols: Record<Classification, string> = {
-  Brilliant: '!!', Great: '!', Best: '★', Excellent: '✓', Good: '·', Book: '◇',
-  Inaccuracy: '?!', Mistake: '?', Miss: '×', Blunder: '??', Forced: '□',
-};
-export const colors: Record<Classification, string> = {
-  Brilliant: '#3E7C78', Great: '#4A6A8C', Best: '#4F7A52', Excellent: '#6E8A5E', Good: '#8A8F7A', Book: '#8C7B65',
-  Inaccuracy: '#B0954A', Mistake: '#B0744A', Miss: '#A35C5C', Blunder: '#8A3A3A', Forced: '#7A7A7A',
-};
+const gradeOrder: readonly Classification[] = ['Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Book', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder', 'Forced'];
 export const percent = (value: number | null) => value === null ? '—' : value.toFixed(1) + '%';
 const animated = new WeakSet<Analysis>();
 
@@ -75,7 +69,7 @@ export function Summary({ data, game, jump, practice }: { data: Analysis; game: 
         <polygon points={'0,100 ' + path + ' 800,100'} fill="url(#eval-area)" />
         <polyline ref={graph} points={path} fill="none" stroke="var(--accent)" strokeWidth="2.5" />
         {review.moves.map(row => ['Mistake', 'Blunder', 'Miss', 'Brilliant'].includes(row.classification) &&
-          <circle key={row.ply} cx={points[row.ply][0]} cy={points[row.ply][1]} r="4" fill={colors[row.classification]}>
+          <circle key={row.ply} cx={points[row.ply][0]} cy={points[row.ply][1]} r="4" fill={gradeColors[row.classification]}>
             <title>{row.move.san}: {row.classification}</title>
           </circle>)}
         <path d={'M' + points[active][0] + ' 0V200'} stroke="var(--muted)" opacity=".65" vectorEffect="non-scaling-stroke" />
@@ -112,8 +106,8 @@ export function Summary({ data, game, jump, practice }: { data: Analysis; game: 
     <div className="grid items-start gap-4 md:grid-cols-2">
     <div className="panel overflow-hidden"><table className="score-table w-full text-left text-sm">
       <thead><tr><th scope="col">Move classification</th><th scope="col">White</th><th scope="col">Black</th></tr></thead>
-      <tbody>{classes.map(label => <tr key={label} className="border-b border-[var(--line)]">
-        <th scope="row" className="py-1 font-normal">{symbols[label]} {label}</th>
+      <tbody>{gradeOrder.map(label => <tr key={label} className="border-b border-[var(--line)]">
+        <th scope="row" className="py-1 font-normal"><span className="inline-flex items-center gap-2"><MoveGradeBadge grade={label} />{label}</span></th>
         <td>{review.white.counts[label] ?? 0}</td><td>{review.black.counts[label] ?? 0}</td>
       </tr>)}</tbody>
     </table></div>
@@ -127,8 +121,8 @@ export function Summary({ data, game, jump, practice }: { data: Analysis; game: 
     <details className="panel p-4 sm:p-5">
       <summary className="cursor-pointer font-semibold">What do the move grades mean?</summary>
       <p className="my-3 text-sm text-[var(--muted)]">Grades compare your move with Stockfish’s strongest option. Book and Forced describe the position, and Miss flags a winning chance you could have taken.</p>
-      <dl className="grid gap-3 sm:grid-cols-2">{classes.map(grade => <div key={grade}>
-        <dt className="font-semibold"><span aria-hidden="true" className="mr-2 text-[var(--accent)]">{symbols[grade]}</span>{grade}</dt>
+      <dl className="grid gap-3 sm:grid-cols-2">{gradeOrder.map(grade => <div key={grade}>
+        <dt className="flex items-center gap-2 font-semibold"><MoveGradeBadge grade={grade} />{grade}</dt>
         <dd className="text-sm text-[var(--muted)]">{gradeGuide[grade]}</dd>
       </div>)}</dl>
     </details>

@@ -9,7 +9,8 @@ import { evaluate } from '../lib/review/analyse-game';
 import { expectedPoints, type Score } from '../lib/review/math';
 import { acceptsRetry, canRetry } from '../lib/review/retry';
 import { gradeGuide } from '../lib/review/grade-guide';
-import { colors, symbols, type Analysis } from './review-summary';
+import type { Analysis } from './review-summary';
+import { MoveGradeBadge } from './move-grade-badge';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
 function observeMotion(callback: () => void) {
@@ -166,9 +167,8 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
               className="pointer-events-none absolute inset-0 focus-visible:z-10"
               onClick={event => { event.stopPropagation(); chooseSquare(square, Boolean(piece)); }} />
             {!retry && !current && row?.move.to === square && <span ref={badge} aria-label={row.classification}
-              style={{ borderColor: colors[row.classification] }}
-              className="pointer-events-none absolute right-0 top-0 grid size-5 place-items-center rounded-full border-2 bg-[var(--bg)] text-xs font-bold">
-              {symbols[row.classification]}
+              className="pointer-events-none absolute right-0 top-0 grid place-items-center [&>span]:size-5">
+              <MoveGradeBadge grade={row.classification} />
             </span>}
           </div>,
         }} />
@@ -217,7 +217,7 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
         {data.review.moves.map(move => <li key={move.ply} className="shrink-0">
           <button aria-current={ply === move.ply ? 'step' : undefined} className="control w-full text-left [font-family:var(--font-geist-mono)]"
             aria-label={move.ply + '. ' + move.move.san + ', ' + move.classification}
-            onClick={() => jump(move.ply)}>{move.move.san} {symbols[move.classification]}</button>
+            onClick={() => jump(move.ply)}><span className="flex items-center justify-between gap-2">{move.move.san}<MoveGradeBadge grade={move.classification} /></span></button>
         </li>)}
       </ol>
       <nav aria-label="Move navigation" className="panel mt-auto grid gap-2 p-3">
