@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/settings/imports {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['chesscom', 'lichess'])
+        && request.resource.data.chesscom is string
+        && request.resource.data.chesscom.matches('^([A-Za-z0-9_-]{2,30})?$')
+        && request.resource.data.lichess is string
+        && request.resource.data.lichess.matches('^([A-Za-z0-9_-]{2,30})?$');
+    }
+    match /users/{uid}/reviews/{reviewId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

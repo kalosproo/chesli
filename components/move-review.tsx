@@ -1,0 +1,241 @@
+'use client';
+
+import { Chess } from 'chess.js';
+import { animate } from 'animejs';
+import { Chessboard } from 'react-chessboard';
+import { coach, sanLine } from '../lib/coach/coach';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { evaluate } from '../lib/review/analyse-game';
+import { expectedPoints, type Score } from '../lib/review/math';
+import { acceptsRetry, canRetry } from '../lib/review/retry';
+import { gradeGuide } from '../lib/review/grade-guide';
+import { colors, symbols, type Analysis } from './review-summary';
+
+const motionQuery = '(prefers-reduced-motion: reduce)';
+function observeMotion(callback: () => void) {
+  const media = window.matchMedia(motionQuery);
+  media.addEventListener('change', callback);
+  return () => media.removeEventListener('change', callback);
+}
+
+const pieces = Object.fromEntries(['w', 'b'].flatMap(color =>
+  ['K', 'Q', 'R', 'B', 'N', 'P'].map(kind => {
+    const piece = color + kind;
+    const name = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn' }[kind];
+    return [piece, ({ square }: { square?: string } = {}) => <span className="block h-full w-full bg-contain bg-center bg-no-repeat"
+      style={{ backgroundImage: 'url(/pieces/' + piece + '.png)' }}>
+      <span className="sr-only">{color === 'w' ? 'White' : 'Black'} {name} on {square}</span>
+    </span>];
+  })));
+
+export function MoveReview({ data, ply, setPly, side, summary, depth, practice }: {
+  data: Analysis; ply: number; setPly: (ply: number) => void; side: 'w' | 'b'; summary: () => void;
+  depth: number; practice?: (solved: boolean) => void;
+}) {
+  const [flipped, setFlipped] = useState(side === 'b');
+  const [arrows, setArrows] = useState(true);
+  const [selection, setSelection] = useState<string>();
+  const [promotion, setPromotion] = useState('q');
+  const [variation, setVariation] = useState<{ fen: string; ply: number; score?: Score }>();
+  const [liveError, setLiveError] = useState('');
+  const [retry, setRetry] = useState<'ready' | 'checking' | 'wrong' | 'solved' | 'solution' | null>(practice ? 'ready' : null);
+  const [hint, setHint] = useState(false);
+  const [solution, setSolution] = useState(false);
+  const reducedMotion = useSyncExternalStore(observeMotion, () => window.matchMedia(motionQuery).matches, () => true);
+  const request = useRef<AbortController | null>(null);
+  const moveList = useRef<HTMLOListElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const badge = useRef<HTMLSpanElement>(null);
+  const last = data.review.moves.length;
+  const row = data.review.moves[ply - 1];
+  const current = variation?.ply === ply ? variation : undefined;
+  const fen = (retry === 'solution' || retry === 'solved') && current ? current.fen :
+    (retry || solution) && row ? row.move.before : current?.fen ?? data.fens[ply];
+  const line = data.positions[Math.max(0, ply - 1)].lines[0];
+  const arrow = line?.pv[0];
+  const score = current?.score ?? data.positions[ply].score;
+  const white = Math.round(expectedPoints(score, 'w') * 100);
+  const nextKey = data.review.keys.find(key => key > ply);
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const previous = Number.parseFloat(element.style.getPropertyValue('--eval')) || 50;
+    const value = { number: previous };
+    if (reducedMotion) {
+      element.style.setProperty('--eval', white + '%');
+      return;
+    }
+    const animation = animate(value, { number: white, duration: 250, ease: 'outQuad',
+      onUpdate: () => element.style.setProperty('--eval', value.number + '%'),
+      onComplete: () => element.style.setProperty('--eval', white + '%'),
+    });
+    return () => { animation.cancel(); };
+  }, [white, reducedMotion]);
+  useEffect(() => {
+    if (!badge.current || reducedMotion) return;
+    const animation = animate(badge.current, { scale: [0.55, 1.15, 1], opacity: [0.5, 1], duration: 260, ease: 'outQuad' });
+    return () => { animation.cancel(); };
+  }, [ply, reducedMotion]);
+  useEffect(() => {
+    const list = moveList.current;
+    const active = list?.querySelector('[aria-current="step"]');
+    if (!list || !active) return;
+    const container = list.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    const dx = item.left < container.left ? item.left - container.left : Math.max(0, item.right - container.right);
+    const dy = item.top < container.top ? item.top - container.top : Math.max(0, item.bottom - container.bottom);
+    if (dx || dy) list.scrollBy({ left: dx, top: dy, behavior: reducedMotion ? 'instant' : 'smooth' });
+  }, [ply, reducedMotion]);
+  function backToGame() {
+    request.current?.abort();
+    setVariation(undefined);
+    setSelection(undefined);
+    setLiveError('');
+    setRetry(null);
+    setHint(false);
+    setSolution(false);
+  }
+  function jump(target: number) {
+    backToGame();
+    setPly(Math.min(last, Math.max(0, target)));
+  }
+  function play(from: string, to: string) {
+    if (retry === 'checking' || retry === 'solved' || retry === 'solution') return false;
+    const board = new Chess(fen);
+    try { board.move({ from, to, promotion }); }
+    catch { return false; }
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const next = { fen: board.fen(), ply };
+    if (retry && row) {
+      setRetry('checking');
+      setLiveError('');
+      evaluate(next.fen, depth, 1, controller.signal).then(({ score }) => {
+        if (controller.signal.aborted) return;
+        if (acceptsRetry(row.before, expectedPoints(score, row.move.color))) {
+          setVariation({ ...next, score });
+          setRetry('solved');
+        } else setRetry('wrong');
+      }).catch(() => {
+        if (!controller.signal.aborted) { setRetry('ready'); setLiveError('Could not evaluate this move. Try again.'); }
+      });
+      return false;
+    }
+    setVariation(next);
+    setLiveError('');
+    evaluate(next.fen, 14, 1, controller.signal).then(({ score }) => {
+      if (!controller.signal.aborted) setVariation({ ...next, score });
+    }).catch(() => {
+      if (!controller.signal.aborted) setLiveError('Could not evaluate this variation.');
+    });
+    return true;
+  }
+  function chooseSquare(square: string, occupied: boolean) {
+    if (selection && selection !== square && play(selection, square)) setSelection(undefined);
+    else setSelection(selection === square || !occupied ? undefined : square);
+  }
+
+  return <section onKeyDown={event => {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
+    const target = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: last }[event.key];
+    if (target !== undefined) { event.preventDefault(); jump(target); }
+  }} tabIndex={0} aria-label="Move review" className="review-enter grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,1fr)]">
+    <div className="review-board-layout self-start">
+      <div role="meter" aria-label="White expected points" aria-valuenow={white} aria-valuemin={0} aria-valuemax={100}
+        className="relative h-3 overflow-hidden rounded-full border border-[var(--line)] bg-[var(--field)] lg:h-auto">
+        <div ref={bar} className="absolute bottom-0 left-0 h-full w-[var(--eval,50%)] bg-[var(--accent)] lg:h-[var(--eval,50%)] lg:w-full" />
+      </div>
+      <div className="board-frame min-w-0">
+        <Chessboard options={{
+          position: fen, pieces, boardOrientation: flipped ? 'black' : 'white', showAnimations: !reducedMotion, animationDurationInMs: 185,
+          boardStyle: { display: 'grid', gridTemplateColumns: 'repeat(8,minmax(0,1fr))', gridTemplateRows: 'repeat(8,minmax(0,1fr))',
+            gap: 0, width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 0 },
+          squareStyle: { width: '100%', height: '100%', minWidth: 0, minHeight: 0 },
+          lightSquareStyle: { backgroundColor: 'var(--board-light)' }, darkSquareStyle: { backgroundColor: 'var(--board-dark)' },
+          arrows: arrow && (solution || (!retry && arrows && !current)) ? [{ startSquare: arrow.slice(0, 2), endSquare: arrow.slice(2, 4), color: '#865314d9' }] : [],
+          onPieceDrop: ({ sourceSquare, targetSquare }) => Boolean(targetSquare && play(sourceSquare, targetSquare)),
+          onSquareClick: ({ square, piece }) => chooseSquare(square, Boolean(piece)),
+          squareRenderer: ({ square, piece, children }) => <div className="relative h-full w-full [&>[aria-roledescription=draggable]]:h-full"
+            style={{ boxShadow: !current && !retry && !solution && (row?.move.from === square || row?.move.to === square) ? 'inset 0 0 0 100px #efb64f60' : undefined,
+              outline: selection === square || (hint && arrow?.slice(0, 2) === square) ? '2px solid currentColor' : undefined, outlineOffset: -2 }}>
+            {children}
+            <button type="button" aria-label={square + (piece ? ' ' + piece.pieceType : '')}
+              className="pointer-events-none absolute inset-0 focus-visible:z-10"
+              onClick={event => { event.stopPropagation(); chooseSquare(square, Boolean(piece)); }} />
+            {!retry && !current && row?.move.to === square && <span ref={badge} aria-label={row.classification}
+              style={{ borderColor: colors[row.classification] }}
+              className="pointer-events-none absolute right-0 top-0 grid size-5 place-items-center rounded-full border-2 bg-[var(--bg)] text-xs font-bold">
+              {symbols[row.classification]}
+            </span>}
+          </div>,
+        }} />
+      </div>
+    </div>
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="review-tools flex flex-wrap gap-2" role="group" aria-label="Board tools">
+        <button className="control" onClick={summary}>Summary</button>
+        <button className="control" onClick={() => setFlipped(!flipped)}>Flip board</button>
+        <button className="control" aria-pressed={arrows} onClick={() => setArrows(!arrows)}>Best move arrow</button>
+      </div>
+      <section className="panel grid gap-2 p-4" aria-label="Current move">
+        <h2 key={ply + ':' + (retry ?? (current ? 'variation' : 'game'))} className="move-enter break-words text-xl font-semibold text-[var(--accent)]">{retry && row ? 'Find a better move for ' + (row.move.color === 'w' ? 'White' : 'Black') : current ? 'Variation' : row ? row.move.san + ' · ' + row.classification : 'Starting position'}</h2>
+        {retry ? <>
+          <p role="status">{liveError || ({ ready: 'Play a move on the board.', checking: 'Checking your move…', wrong: 'Not quite — try again',
+            solved: 'That works.', solution: 'Best was ' + (row && line ? sanLine(row.move.before, line.pv, 1)[0] : 'unavailable') + '.' })[retry]}</p>
+          {retry === 'wrong' && <>
+            <button className="control" onClick={() => setHint(true)}>Hint</button>
+            <button className="control" onClick={() => { setSolution(true); setRetry('solution'); }}>Show solution</button>
+          </>}
+          {(retry === 'solved' || retry === 'solution') &&
+            <button className="control" onClick={() => practice ? practice(retry === 'solved') : jump(Math.min(last, ply + 1))}>Continue</button>}
+        </> : current ? <>
+          <p role="status">{liveError || (current.score ? 'White expected points: ' + white + '%' : 'Evaluating variation…')}</p>
+          <button className="control mt-2" onClick={backToGame}>Back to game</button>
+        </> : <>
+          {row && <>
+            <p className="text-sm text-[var(--muted)]">{gradeGuide[row.classification]}</p>
+            <p>{coach(row.move, row.classification, data.positions[ply - 1], data.positions[ply], side)}</p>
+            <div className="grade-impact"><span>{row.move.color === 'w' ? 'White' : 'Black'} expected score</span>
+              <strong>{Math.round(row.before * 100)}% <span aria-hidden="true">→</span><span className="sr-only">to</span> {Math.round(row.after * 100)}%</strong></div>
+          </>}
+          {line && <p className="grade-line break-words text-sm"><span>Engine line</span> {sanLine(data.fens[Math.max(0, ply - 1)], line.pv).join(' ')}</p>}
+          {row && canRetry(row.classification) && <div className="mt-2 flex flex-wrap gap-2">
+            <button className="control" onClick={() => { setSolution(false); setRetry('ready'); }}>Retry</button>
+            <button className="control" aria-pressed={solution} onClick={() => setSolution(!solution)}>Show best move</button>
+          </div>}
+        </>}
+      </section>
+      <label className="flex items-center gap-2">Promote to
+        <select value={promotion} className="control" onChange={event => setPromotion(event.target.value)}>
+          <option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option>
+        </select>
+      </label>
+      <ol ref={moveList} aria-label="Game moves" className="order-2 flex gap-2 overflow-auto p-1 lg:order-none lg:grid lg:max-h-80 lg:grid-cols-2">
+        {data.review.moves.map(move => <li key={move.ply} className="shrink-0">
+          <button aria-current={ply === move.ply ? 'step' : undefined} className="control w-full text-left [font-family:var(--font-geist-mono)]"
+            aria-label={move.ply + '. ' + move.move.san + ', ' + move.classification}
+            onClick={() => jump(move.ply)}>{move.move.san} {symbols[move.classification]}</button>
+        </li>)}
+      </ol>
+      <nav aria-label="Move navigation" className="panel mt-auto grid gap-2 p-3">
+        <div className="flex items-center justify-between gap-2 text-sm text-[var(--muted)]">
+          <span>{ply === 0 ? 'Starting position' : 'Move ' + Math.ceil(ply / 2) + (ply % 2 ? ' · White' : ' · Black')}</span>
+          <span>{ply} / {last} plies</span>
+        </div>
+        <input className="review-scrubber" type="range" min="0" max={last} value={ply}
+          aria-label="Review timeline" aria-valuetext={ply === 0 ? 'Starting position' : 'Ply ' + ply + ' of ' + last}
+          onChange={event => jump(Number(event.target.value))} />
+        <div className="grid grid-cols-4 gap-1.5">
+        <button className="control" disabled={!ply} onClick={() => jump(0)}>First</button>
+        <button className="control" disabled={!ply} onClick={() => jump(ply - 1)}>Previous</button>
+        <button className="primary" disabled={ply === last} onClick={() => jump(ply + 1)}>Next</button>
+        <button className="control" disabled={ply === last} onClick={() => jump(last)}>Last</button>
+        </div>
+        <button className="control" disabled={nextKey === undefined} onClick={() => nextKey !== undefined && jump(nextKey)}>Next key moment</button>
+      </nav>
+    </div>
+  </section>;
+}

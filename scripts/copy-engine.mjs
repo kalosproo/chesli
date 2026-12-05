@@ -1,0 +1,11 @@
+import { createRequire } from 'node:module';
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+const require = createRequire(import.meta.url);
+const source = join(dirname(require.resolve('stockfish')), 'bin');
+const files = await readdir(source);
+const js = files.find(file => file.endsWith('-lite-single.js'));
+if (!js || !files.includes(js.replace(/\.js$/, '.wasm'))) throw new Error('Missing Stockfish lite single-threaded assets');
+await mkdir('public/engine', { recursive: true });
+await copyFile(join(source, js), 'public/engine/stockfish.js');
+await copyFile(join(source, js.replace(/\.js$/, '.wasm')), 'public/engine/stockfish.wasm');

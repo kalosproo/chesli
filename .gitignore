@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.env*.local
+*.tsbuildinfo
+public/engine/
+next-env.d.ts
+.afterboard-jdk/
+firebase-debug.log
+firestore-debug.log

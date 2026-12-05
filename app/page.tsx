@@ -1,0 +1,163 @@
+'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Chess } from 'chess.js';
+import { parsePgn, userSide, type ImportedGame } from '../lib/import/pgn';
+import { useAccount } from '../components/use-account';
+import { loadImportDefaults, saveImportDefaults, type ImportDefaults } from '../lib/store/cloud';
+
+const sources = { pgn: 'PGN', chesscom: 'Chess.com', lichess: 'Lichess' } as const;
+const displayBoard = new Chess();
+for (const move of ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']) displayBoard.move(move);
+const previewSquares = displayBoard.board().flat();
+type Source = keyof typeof sources;
+export default function Home() {
+  const router = useRouter();
+  const [source, setSource] = useState<Source>('pgn');
+  const [pgn, setPgn] = useState('');
+  const [usernameOverride, setUsernameOverride] = useState<string>();
+  const [profile, setProfile] = useState<{ uid: string; defaults: ImportDefaults }>();
+  const [profileStatus, setProfileStatus] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const account = useAccount();
+  const uid = account.user?.uid;
+  const defaults = profile?.uid === uid ? profile?.defaults : undefined;
+  const username = source === 'pgn' ? '' : usernameOverride ?? defaults?.[source] ?? '';
+  useEffect(() => {
+    if (!uid) return;
+    let active = true;
+    void loadImportDefaults(uid).then(defaults => {
+      if (active) setProfile({ uid, defaults });
+    }).catch(() => {
+      if (active) setProfileStatus('Could not load saved usernames.');
+    });
+    return () => { active = false; };
+  }, [uid]);
+
+  async function saveUsername() {
+    if (!uid || !defaults || source === 'pgn') return;
+    const name = username.trim();
+    if (name && !/^[A-Za-z0-9_-]{2,30}$/.test(name)) {
+      setProfileStatus('Enter a valid username before saving.');
+      return;
+    }
+    setSavingProfile(true);
+    setProfileStatus('');
+    const updated = { ...defaults, [source]: name };
+    try {
+      await saveImportDefaults(uid, updated);
+      setProfile({ uid, defaults: updated });
+      setProfileStatus(name ? 'Default username saved.' : 'Default username cleared.');
+    } catch {
+      setProfileStatus('Could not save this username. Try again.');
+    } finally { setSavingProfile(false); }
+  }
+  const [games, setGames] = useState<ImportedGame[]>([]);
+  const [sides, setSides] = useState<Record<number, 'w' | 'b'>>({});
+  const [importedUser, setImportedUser] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setGames([]);
+    setSides({});
+    try {
+      if (source === 'pgn') {
+        setGames(parsePgn(pgn));
+        setImportedUser('');
+      } else {
+        const response = await fetch('/api/import/' + source + '?user=' + encodeURIComponent(username.trim()));
+        const data: { games: ImportedGame[]; error?: string } = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not import games. Try again.');
+        setGames(data.games);
+        setImportedUser(username.trim());
+      }
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not import games. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  function review(game: ImportedGame, side: 'w' | 'b') {
+    const id = crypto.randomUUID();
+    try {
+      sessionStorage.setItem('afterboard:import:' + id, JSON.stringify({ game, side }));
+    } catch {
+      setError('Could not open the review. Check that browser storage is enabled.');
+      return;
+    }
+    router.push('/review/' + id);
+  }
+  return <main className="home-shell">
+    <div className="landing-grid">
+      <section aria-labelledby="home-title">
+        <h1 id="home-title" className="hero-title">See the move <em>you missed.</em></h1>
+        <p className="hero-copy">Review your chess games with Stockfish in your browser. Spot the turning points and practise better moves.</p>
+        <div className="hero-board" aria-hidden="true">
+          {previewSquares.map((piece, index) => <span key={index} className={[
+            'hero-square', (Math.floor(index / 8) + index % 8) % 2 ? 'hero-square-dark' : '',
+            index === 16 ? 'hero-square-move' : '',
+          ].join(' ')}>
+            {piece && <span className="block size-[88%] bg-contain bg-center bg-no-repeat"
+              style={{ backgroundImage: 'url(/pieces/' + piece.color + piece.type.toUpperCase() + '.png)' }} />}
+          </span>)}
+        </div>
+      </section>
+      <section className="panel import-panel min-w-0" aria-labelledby="import-title">
+    <h2 id="import-title" className="section-title mb-4">Import a game</h2>
+    <fieldset className="source-tabs mb-5" disabled={busy}>
+      <legend className="sr-only">Import source</legend>
+      {(Object.keys(sources) as Source[]).map(key => <button type="button" key={key} aria-pressed={source === key}
+        onClick={() => { setSource(key); setUsernameOverride(undefined); setProfileStatus(''); setGames([]); setError(''); }}>{sources[key]}</button>)}
+    </fieldset>
+    <form onSubmit={submit} className="grid gap-3">
+      {source === 'pgn' ? <>
+        <label htmlFor="pgn">Game PGN</label>
+        <textarea id="pgn" rows={7} className="field pgn-field resize-y" placeholder={'[White "White player"]\n[Black "Black player"]\n\n1. e4 e5 2. Nf3 Nc6'} value={pgn} onChange={event => setPgn(event.target.value)} />
+        <label className="grid gap-2 text-sm text-[var(--muted)]">Or choose a PGN file <input className="w-full file:mr-3 file:min-h-11 file:rounded-md file:bg-[var(--surface-raised)] file:px-3 file:text-[var(--ink)]" type="file" accept=".pgn" onChange={async event => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          try { setPgn(await file.text()); setError(''); }
+          catch { setError('Could not read the file. Try pasting the PGN instead.'); }
+        }} /></label>
+      </> : <label className="grid gap-2">{sources[source]} username<input autoComplete="off" className="field"
+        value={username} onChange={event => { setUsernameOverride(event.target.value); setProfileStatus(''); }} /></label>}
+      {source !== 'pgn' && uid && defaults && <button type="button" className="control justify-self-start"
+        disabled={savingProfile || (defaults[source] ?? '') === username.trim()} onClick={saveUsername}>
+        {savingProfile ? 'Saving…' : username.trim() ? 'Save as default' : 'Clear default'}
+      </button>}
+      {source !== 'pgn' && account.user === null && <button type="button" className="text-left text-sm text-[var(--muted)] underline"
+        onClick={account.changeAccount}>Sign in to save import usernames</button>}
+      {(profileStatus || account.error) && <p role="status" className="text-sm text-[var(--muted)]">{profileStatus || account.error}</p>}
+      <button disabled={busy} className="primary mt-2 w-full">
+        {busy ? 'Importing…' : 'Import games'}
+      </button>
+    </form>
+    {error && <p role="alert" className="mt-4 text-[#ffb9ac]">{error}</p>}
+      </section>
+    </div>
+    {games.length > 0 && <ul className="panel mt-8 divide-y divide-[var(--line)] px-4 sm:px-6" aria-label="Imported games">
+      {games.map((game, index) => {
+        const detected = userSide(game, importedUser);
+        const side = detected ?? sides[index] ?? 'w';
+        const name = ({ name, rating }: ImportedGame['white']) => rating ? name + ' (' + rating + ')' : name;
+        return <li key={index} className="flex flex-wrap items-center justify-between gap-3 py-4">
+          <div><p>{name(game.white)} vs {name(game.black)}</p>
+            <p className="text-sm text-[var(--muted)]">{[game.result, game.timeControl, game.date, game.opening].filter(Boolean).join(' · ')}</p></div>
+          {detected ? <p className="text-sm font-semibold text-[var(--accent)]">You played {detected === 'w' ? 'White' : 'Black'}</p> :
+          <label className="flex items-center gap-2">Which side are you?
+            <select className="control" value={side} onChange={event => setSides({ ...sides, [index]: event.target.value === 'b' ? 'b' : 'w' })}>
+              <option value="w">White</option><option value="b">Black</option>
+            </select>
+          </label>}
+          <button className="primary" onClick={() => review(game, side)}>Review game</button>
+        </li>;
+      })}
+    </ul>}
+    <footer className="mt-10"><Link href="/credits" className="text-sm text-[var(--muted)] underline">Credits</Link></footer>
+  </main>;
+}
