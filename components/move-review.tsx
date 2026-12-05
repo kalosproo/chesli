@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import { animate } from 'animejs';
 import { Chessboard } from 'react-chessboard';
 import { coach, sanLine } from '../lib/coach/coach';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { evaluate } from '../lib/review/analyse-game';
 import { expectedPoints, type Score } from '../lib/review/math';
 import { acceptsRetry, canRetry } from '../lib/review/retry';
@@ -12,9 +12,11 @@ import { gradeGuide } from '../lib/review/grade-guide';
 import type { Analysis } from './review-summary';
 import { MoveGradeBadge } from './move-grade-badge';
 import { ReviewChart } from './review-chart';
+import { ReviewInsights, ReviewReport } from './review-stats';
 import type { ImportedGame } from '../lib/import/pgn';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
+const reviewTabs = ['Report', 'Analysis', 'Insights'] as const;
 function observeMotion(callback: () => void) {
   const media = window.matchMedia(motionQuery);
   media.addEventListener('change', callback);
@@ -44,6 +46,9 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   const [retry, setRetry] = useState<'ready' | 'checking' | 'wrong' | 'solved' | 'solution' | null>(practice ? 'ready' : null);
   const [hint, setHint] = useState(false);
   const [solution, setSolution] = useState(false);
+  const [tab, setTab] = useState<(typeof reviewTabs)[number]>('Analysis');
+  const tabsId = useId();
+  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const reducedMotion = useSyncExternalStore(observeMotion, () => window.matchMedia(motionQuery).matches, () => true);
   const request = useRef<AbortController | null>(null);
   const moveList = useRef<HTMLOListElement>(null);
@@ -143,7 +148,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   }
 
   return <section onKeyDown={event => {
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
+    if (event.defaultPrevented || ['INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
     const target = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: last }[event.key];
     if (target !== undefined) { event.preventDefault(); jump(target); }
   }} tabIndex={0} aria-label="Move review" className="review-enter analysis-desk">
@@ -198,12 +203,46 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
     </div>
     </div>
     <div className="desk-sidebar">
-      <header className="desk-panel-heading"><h2>Analysis</h2><span>Stockfish · Depth {depth}</span></header>
-      <div className="review-tools flex flex-wrap gap-2" role="group" aria-label="Board tools">
-        <button className="control" onClick={summary}>Game summary</button>
-        <button className="control" onClick={() => setFlipped(!flipped)}>Flip board</button>
-        <button className="control" aria-pressed={arrows} onClick={() => setArrows(!arrows)}>Best move arrow</button>
+      <div className="desk-tab-bar">
+        <div className="desk-tabs" role="tablist" aria-label="Review sections">
+          {reviewTabs.map((name, index) => <button type="button" key={name} role="tab" id={tabsId + '-' + name}
+            ref={element => { tabButtons.current[index] = element; }} aria-selected={tab === name}
+            aria-controls={tabsId + '-panel-' + name} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}
+            onKeyDown={event => {
+              const next = { ArrowLeft: (index + 2) % 3, ArrowRight: (index + 1) % 3, Home: 0, End: 2 }[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              setTab(reviewTabs[next]);
+              tabButtons.current[next]?.focus();
+            }}>{name}</button>)}
+        </div>
+        <details className="desk-settings">
+          <summary className="control" aria-label="Board settings" title="Board settings">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="m9 3-1 2.6-2.7.2-2 3.4 1.2 2.4-1.2 2.4 2 3.4 2.7.2L9 20h4l1-2.4 2.7-.2 2-3.4-1.2-2.4 1.2-2.4-2-3.4-2.7-.2L13 3z" />
+              <circle cx="11" cy="11.5" r="3" />
+            </svg>
+          </summary>
+          <div className="desk-settings-panel">
+            <button type="button" className="control" onClick={() => setFlipped(!flipped)}>Flip board</button>
+            <button type="button" className="control" aria-pressed={arrows} onClick={() => setArrows(!arrows)}>Best move arrow</button>
+            <label className="flex items-center justify-between gap-2">Promote to
+              <select value={promotion} className="control" onChange={event => setPromotion(event.target.value)}>
+                <option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option>
+              </select>
+            </label>
+          </div>
+        </details>
       </div>
+      <div role="tabpanel" id={tabsId + '-panel-Report'} aria-labelledby={tabsId + '-Report'} tabIndex={0} hidden={tab !== 'Report'}>
+        {tab === 'Report' && <ReviewReport review={data.review} game={game} summary={summary} />}
+      </div>
+      <div role="tabpanel" id={tabsId + '-panel-Insights'} aria-labelledby={tabsId + '-Insights'} tabIndex={0} hidden={tab !== 'Insights'}>
+        {tab === 'Insights' && <ReviewInsights review={data.review} ply={ply} openMove={index => { jump(index); setTab('Analysis'); tabButtons.current[1]?.focus(); }} />}
+      </div>
+      <div role="tabpanel" id={tabsId + '-panel-Analysis'} aria-labelledby={tabsId + '-Analysis'} tabIndex={0} hidden={tab !== 'Analysis'}>
+      <div className="desk-tab-content">
+      <p className="text-xs text-[var(--muted)]">Stockfish · Depth {depth}</p>
       <section className="desk-coach panel grid gap-2 p-4" aria-label="Current move">
         {row && !retry && !current && <div className="flex items-center gap-2 text-sm font-semibold text-[var(--muted)]"><MoveGradeBadge grade={row.classification} />Move review</div>}
         <h2 key={ply + ':' + (retry ?? (current ? 'variation' : 'game'))} className="move-enter break-words text-xl font-semibold text-[var(--accent)]">{retry && row ? 'Find a better move for ' + (row.move.color === 'w' ? 'White' : 'Black') : current ? 'Variation' : row ? row.move.san + ' · ' + row.classification : 'Starting position'}</h2>
@@ -233,12 +272,8 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
           </div>}
         </>}
       </section>
-      <details className="desk-options"><summary>Board options</summary><label className="mt-2 flex items-center gap-2">Promote to
-        <select value={promotion} className="control" onChange={event => setPromotion(event.target.value)}>
-          <option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option>
-        </select>
-      </label></details>
       <ReviewChart data={data} ply={ply} jump={jump} />
+      </div></div>
       <nav aria-label="Move navigation" className="desk-navigation">
         <div className="grid grid-cols-[1fr_1fr_2fr_1fr] gap-1.5">
         <button className="control" aria-label="First" disabled={!ply} onClick={() => jump(0)}>«</button>

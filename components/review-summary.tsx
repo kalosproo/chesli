@@ -8,7 +8,7 @@ import { gradeGuide } from '../lib/review/grade-guide';
 import { gradeColors, MoveGradeBadge } from './move-grade-badge';
 
 export type Analysis = Awaited<ReturnType<typeof buildReview>>;
-const gradeOrder: readonly Classification[] = ['Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Book', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder', 'Forced'];
+export const gradeOrder: readonly Classification[] = ['Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Book', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder', 'Forced'];
 export const percent = (value: number | null) => value === null ? '—' : value.toFixed(1) + '%';
 const animated = new WeakSet<Analysis>();
 
