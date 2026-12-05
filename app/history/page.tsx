@@ -44,7 +44,7 @@ export default function History() {
   const stats = historyStats(reviews ?? []);
   const average = (value: number | null, suffix = '') => value === null ? '—' : value.toFixed(1) + suffix;
   return <main className="mx-auto max-w-4xl px-4 py-8">
-    <h1 className="review-title my-5">Review history</h1>
+    <h1 className="review-title my-5">Profile</h1>
     {account.user ? (
       <section aria-label="Signed-in account" className="panel mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="min-w-0">
@@ -60,6 +60,7 @@ export default function History() {
       </button>
     )}
     {(error || account.error) && <p role="alert">{error || account.error}</p>}
+    <h2 className="section-title mb-4 mt-8">Review history</h2>
     {reviews === undefined ? <p>Loading reviews…</p> : !reviews.length ?
       <div className="panel p-6"><p className="mb-4 text-[var(--muted)]">No reviews yet.</p><Link className="primary inline-flex items-center" href="/">Import a game</Link></div> : <>
         <div className="panel grid gap-3 p-4 sm:grid-cols-3">

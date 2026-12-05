@@ -27,8 +27,12 @@ body {
 .site-nav { max-width: 76rem; min-height: 72px; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .wordmark { display: inline-flex; align-items: center; gap: .65rem; font: bold 1.55rem var(--display); }
 .brand-mark { display: grid; place-items: center; width: 2.15rem; aspect-ratio: 1; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 1.6rem Georgia, serif; }
-.site-nav a:last-child { color: var(--muted); font-size: .875rem; }
-.site-nav a:last-child:hover, .site-nav a:last-child:focus-visible { color: var(--ink); }
+.profile-link { display: inline-flex; align-items: center; gap: .65rem; min-height: 44px; padding: .35rem .75rem .35rem .4rem; border: 1px solid transparent; border-radius: 12px; }
+.profile-link:hover, .profile-link[aria-current="page"] { border-color: var(--line); background: var(--surface); }
+.profile-avatar { position: relative; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: .8rem; font-weight: 700; }
+.profile-status-dot { position: absolute; right: -.08rem; bottom: -.08rem; width: .72rem; height: .72rem; border: 2px solid var(--bg); border-radius: 50%; background: #79d6a1; }
+.profile-nav-label { display: grid; gap: .15rem; align-content: center; line-height: 1.05; font-size: .875rem; }
+.profile-nav-label > span { color: var(--muted); font-size: .72rem; }
 .home-shell { max-width: 76rem; margin-inline: auto; padding: clamp(2.5rem, 7vw, 6rem) clamp(1rem, 4vw, 3rem) 2rem; }
 .landing-grid { display: grid; gap: clamp(2rem, 5vw, 5rem); align-items: center; }
 @media (min-width: 880px) { .landing-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
