@@ -104,7 +104,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const practicePlies = draft && data ? data.review.moves
     .filter(row => row.move.color === draft.side && canRetry(row.classification)).map(row => row.ply) : [];
 
-  return <main className="mx-auto max-w-6xl px-4 py-8">
+  return <main className={ply === null ? 'mx-auto max-w-6xl px-4 py-8' : 'mx-auto max-w-[80rem] px-4 py-5 sm:px-6'}>
     <nav className="flex flex-wrap items-center gap-3" aria-label="Primary">
       <Link className="underline" href="/">Import a game</Link>
       <Link className="underline" href="/history">History</Link>
@@ -113,7 +113,7 @@ export function ReviewScreen({ id }: { id: string }) {
       </button>}
     </nav>
     {draft === undefined ? <p>Loading review…</p> : !draft ? <p className="mt-4">No game found. Import a game to start.</p> : <>
-      <h1 className="review-title my-6 break-words">{draft.game.white.name} <span className="text-[var(--accent)]">vs</span> {draft.game.black.name}</h1>
+      <h1 className={ply === null ? 'review-title my-6 break-words' : 'sr-only'}>{draft.game.white.name} <span className="text-[var(--accent)]">vs</span> {draft.game.black.name}</h1>
       {ply === null && <div className="mb-5 flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2">Engine depth
           <select className="control" value={depth} disabled={busy} onChange={event => setDepth(Number(event.target.value) as Depth)}>
@@ -144,7 +144,7 @@ export function ReviewScreen({ id }: { id: string }) {
           setPractice({ plies: practicePlies, index: 0, solved: 0 });
           setPly(practicePlies[0]);
         } : undefined} /> :
-        <MoveReview key={practice ? 'practice-' + ply : 'review'} data={data} ply={ply} depth={analysedDepth}
+        <MoveReview key={practice ? 'practice-' + ply : 'review'} data={data} game={draft.game} ply={ply} depth={analysedDepth}
           setPly={value => { setPractice(undefined); setPly(value); }} side={draft.side} summary={() => { setPractice(undefined); setPly(null); }}
           practice={practice ? solved => {
             const index = practice.index + 1;

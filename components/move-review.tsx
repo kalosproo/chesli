@@ -11,6 +11,8 @@ import { acceptsRetry, canRetry } from '../lib/review/retry';
 import { gradeGuide } from '../lib/review/grade-guide';
 import type { Analysis } from './review-summary';
 import { MoveGradeBadge } from './move-grade-badge';
+import { ReviewChart } from './review-chart';
+import type { ImportedGame } from '../lib/import/pgn';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
 function observeMotion(callback: () => void) {
@@ -29,9 +31,9 @@ const pieces = Object.fromEntries(['w', 'b'].flatMap(color =>
     </span>];
   })));
 
-export function MoveReview({ data, ply, setPly, side, summary, depth, practice }: {
+export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice }: {
   data: Analysis; ply: number; setPly: (ply: number) => void; side: 'w' | 'b'; summary: () => void;
-  depth: number; practice?: (solved: boolean) => void;
+  game: ImportedGame; depth: number; practice?: (solved: boolean) => void;
 }) {
   const [flipped, setFlipped] = useState(side === 'b');
   const [arrows, setArrows] = useState(true);
@@ -57,6 +59,7 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
   const score = current?.score ?? data.positions[ply].score;
   const white = Math.round(expectedPoints(score, 'w') * 100);
   const nextKey = data.review.keys.find(key => key > ply);
+  const playerOrder = flipped ? ['black', 'white'] as const : ['white', 'black'] as const;
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -143,7 +146,15 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
     const target = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: last }[event.key];
     if (target !== undefined) { event.preventDefault(); jump(target); }
-  }} tabIndex={0} aria-label="Move review" className="review-enter grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,1fr)]">
+  }} tabIndex={0} aria-label="Move review" className="review-enter analysis-desk">
+    <div className="desk-board-column">
+    <div className="desk-players">
+      {playerOrder.map(color => <div className="desk-player" key={color}>
+        <span className={'desk-player-piece ' + color} aria-label={color === 'white' ? 'White' : 'Black'} />
+        <strong>{game[color].name}</strong>
+        {game[color].rating != null && <span className="desk-rating">{game[color].rating}</span>}
+      </div>)}
+    </div>
     <div className="review-board-layout self-start">
       <div role="meter" aria-label="White expected points" aria-valuenow={white} aria-valuemin={0} aria-valuemax={100}
         className="relative h-3 overflow-hidden rounded-full border border-[var(--line)] bg-[var(--field)] lg:h-auto">
@@ -155,8 +166,8 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
           boardStyle: { display: 'grid', gridTemplateColumns: 'repeat(8,minmax(0,1fr))', gridTemplateRows: 'repeat(8,minmax(0,1fr))',
             gap: 0, width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 0 },
           squareStyle: { width: '100%', height: '100%', minWidth: 0, minHeight: 0 },
-          lightSquareStyle: { backgroundColor: 'var(--board-light)' }, darkSquareStyle: { backgroundColor: 'var(--board-dark)' },
-          arrows: arrow && (solution || (!retry && arrows && !current)) ? [{ startSquare: arrow.slice(0, 2), endSquare: arrow.slice(2, 4), color: '#865314d9' }] : [],
+          lightSquareStyle: { backgroundColor: '#e0e6e2' }, darkSquareStyle: { backgroundColor: '#4d6561' },
+          arrows: arrow && (solution || (!retry && arrows && !current)) ? [{ startSquare: arrow.slice(0, 2), endSquare: arrow.slice(2, 4), color: '#d18b2cce' }] : [],
           onPieceDrop: ({ sourceSquare, targetSquare }) => Boolean(targetSquare && play(sourceSquare, targetSquare)),
           onSquareClick: ({ square, piece }) => chooseSquare(square, Boolean(piece)),
           squareRenderer: ({ square, piece, children }) => <div className="relative h-full w-full [&>[aria-roledescription=draggable]]:h-full"
@@ -174,13 +185,27 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
         }} />
       </div>
     </div>
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="desk-move-strip">
+      <button type="button" className="control" aria-label="Previous move" disabled={!ply} onClick={() => jump(ply - 1)}>‹</button>
+      <ol ref={moveList} aria-label="Game moves" className="desk-moves">
+        {data.review.moves.map(move => <li key={move.ply}>
+          <button aria-current={ply === move.ply ? 'step' : undefined} className="desk-move"
+            aria-label={move.ply + '. ' + move.move.san + ', ' + move.classification}
+            onClick={() => jump(move.ply)}>{move.move.san}<MoveGradeBadge grade={move.classification} /></button>
+        </li>)}
+      </ol>
+      <button type="button" className="control" aria-label="Next move" disabled={ply === last} onClick={() => jump(ply + 1)}>›</button>
+    </div>
+    </div>
+    <div className="desk-sidebar">
+      <header className="desk-panel-heading"><h2>Analysis</h2><span>Stockfish · Depth {depth}</span></header>
       <div className="review-tools flex flex-wrap gap-2" role="group" aria-label="Board tools">
-        <button className="control" onClick={summary}>Summary</button>
+        <button className="control" onClick={summary}>Game summary</button>
         <button className="control" onClick={() => setFlipped(!flipped)}>Flip board</button>
         <button className="control" aria-pressed={arrows} onClick={() => setArrows(!arrows)}>Best move arrow</button>
       </div>
-      <section className="panel grid gap-2 p-4" aria-label="Current move">
+      <section className="desk-coach panel grid gap-2 p-4" aria-label="Current move">
+        {row && !retry && !current && <div className="flex items-center gap-2 text-sm font-semibold text-[var(--muted)]"><MoveGradeBadge grade={row.classification} />Move review</div>}
         <h2 key={ply + ':' + (retry ?? (current ? 'variation' : 'game'))} className="move-enter break-words text-xl font-semibold text-[var(--accent)]">{retry && row ? 'Find a better move for ' + (row.move.color === 'w' ? 'White' : 'Black') : current ? 'Variation' : row ? row.move.san + ' · ' + row.classification : 'Starting position'}</h2>
         {retry ? <>
           <p role="status">{liveError || ({ ready: 'Play a move on the board.', checking: 'Checking your move…', wrong: 'Not quite — try again',
@@ -208,31 +233,18 @@ export function MoveReview({ data, ply, setPly, side, summary, depth, practice }
           </div>}
         </>}
       </section>
-      <label className="flex items-center gap-2">Promote to
+      <details className="desk-options"><summary>Board options</summary><label className="mt-2 flex items-center gap-2">Promote to
         <select value={promotion} className="control" onChange={event => setPromotion(event.target.value)}>
           <option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option>
         </select>
-      </label>
-      <ol ref={moveList} aria-label="Game moves" className="order-2 flex gap-2 overflow-auto p-1 lg:order-none lg:grid lg:max-h-80 lg:grid-cols-2">
-        {data.review.moves.map(move => <li key={move.ply} className="shrink-0">
-          <button aria-current={ply === move.ply ? 'step' : undefined} className="control w-full text-left [font-family:var(--font-geist-mono)]"
-            aria-label={move.ply + '. ' + move.move.san + ', ' + move.classification}
-            onClick={() => jump(move.ply)}><span className="flex items-center justify-between gap-2">{move.move.san}<MoveGradeBadge grade={move.classification} /></span></button>
-        </li>)}
-      </ol>
-      <nav aria-label="Move navigation" className="panel mt-auto grid gap-2 p-3">
-        <div className="flex items-center justify-between gap-2 text-sm text-[var(--muted)]">
-          <span>{ply === 0 ? 'Starting position' : 'Move ' + Math.ceil(ply / 2) + (ply % 2 ? ' · White' : ' · Black')}</span>
-          <span>{ply} / {last} plies</span>
-        </div>
-        <input className="review-scrubber" type="range" min="0" max={last} value={ply}
-          aria-label="Review timeline" aria-valuetext={ply === 0 ? 'Starting position' : 'Ply ' + ply + ' of ' + last}
-          onChange={event => jump(Number(event.target.value))} />
-        <div className="grid grid-cols-4 gap-1.5">
-        <button className="control" disabled={!ply} onClick={() => jump(0)}>First</button>
-        <button className="control" disabled={!ply} onClick={() => jump(ply - 1)}>Previous</button>
+      </label></details>
+      <ReviewChart data={data} ply={ply} jump={jump} />
+      <nav aria-label="Move navigation" className="desk-navigation">
+        <div className="grid grid-cols-[1fr_1fr_2fr_1fr] gap-1.5">
+        <button className="control" aria-label="First" disabled={!ply} onClick={() => jump(0)}>«</button>
+        <button className="control" aria-label="Previous" disabled={!ply} onClick={() => jump(ply - 1)}>‹</button>
         <button className="primary" disabled={ply === last} onClick={() => jump(ply + 1)}>Next</button>
-        <button className="control" disabled={ply === last} onClick={() => jump(last)}>Last</button>
+        <button className="control" aria-label="Last" disabled={ply === last} onClick={() => jump(last)}>»</button>
         </div>
         <button className="control" disabled={nextKey === undefined} onClick={() => nextKey !== undefined && jump(nextKey)}>Next key moment</button>
       </nav>
