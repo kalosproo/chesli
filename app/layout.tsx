@@ -6,7 +6,11 @@ import { appName } from '../lib/brand';
 import { ProfileLink } from '../components/profile-link';
 import './globals.css';
 
-export const metadata = { title: appName, description: 'Review chess games with Stockfish in your browser.' };
+export const metadata = {
+  title: appName,
+  description: 'Review chess games with Stockfish in your browser.',
+  verification: { google: '7QrmzGvyityU0C4OyiHuEnluq0wXCAYbFUgBh70S1ys' },
+};
 export default function Layout({ children }: { children: ReactNode }) {
   return <html lang="en" className={GeistSans.variable + ' ' + GeistMono.variable}>
     <body>

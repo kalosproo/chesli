@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /history
+Disallow: /review/
+Disallow: /api/
+Disallow: /engine-check
