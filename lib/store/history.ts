@@ -1,4 +1,4 @@
-import { del, entries, get, set } from 'idb-keyval';
+import { del, entries, get, update } from 'idb-keyval';
 import { Chess } from 'chess.js';
 import type { ImportedGame } from '../import/pgn';
 import { evaluate, type buildReview, type Depth } from '../review/analyse-game';
@@ -12,6 +12,7 @@ export type SavedReview = {
   id: string; game: ImportedGame; side: 'w' | 'b'; depth: Depth; savedAt: number;
   white: Analysis['review']['white']; black: Analysis['review']['black'];
   positions?: Position[];
+  solvedPuzzles?: Record<string, true>;
   moves: { san: string; cpOrMate: { cp: number } | { mate: number }; bestSan: string; classification: Classification }[];
 };
 const prefix = 'afterboard:review:';
@@ -53,7 +54,15 @@ export async function restoreReview(saved: SavedReview, signal: AbortSignal): Pr
   return { positions, fens, review: { ...review, white: saved.white, black: saved.black } };
 }
 export function loadLocalReview(id: string) { return get<SavedReview>(prefix + id); }
-export function saveLocalReview(review: SavedReview) { return set(prefix + review.id, review); }
+export function saveLocalReview(review: SavedReview) {
+  return update<SavedReview>(prefix + review.id, current => ({ ...review, solvedPuzzles: current?.solvedPuzzles ?? review.solvedPuzzles }));
+}
+export function solveLocalPuzzle(id: string, ply: number) {
+  return update<SavedReview>(prefix + id, review => {
+    if (!review) throw new Error('This review is no longer on this device.');
+    return { ...review, solvedPuzzles: { ...review.solvedPuzzles, [ply]: true } };
+  });
+}
 export function deleteLocalReview(id: string) { return del(prefix + id); }
 export async function listLocalReviews() {
   const all = await entries<string, SavedReview>();

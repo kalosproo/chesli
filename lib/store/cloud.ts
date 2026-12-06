@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDoc, getDocs, runTransaction, setDoc } from 'firebase/firestore/lite';
+import { collection, deleteDoc, doc, FieldPath, getDoc, getDocs, runTransaction, setDoc, updateDoc } from 'firebase/firestore/lite';
 import { firebase } from '../firebase';
 import type { SavedReview } from './history';
 
@@ -54,7 +54,11 @@ export async function listCloudReviews(uid: string) {
   return (await getDocs(reviews(uid))).docs.map(snapshot => snapshot.data() as SavedReview);
 }
 export function saveCloudReview(uid: string, review: SavedReview) {
-  return setDoc(doc(reviews(uid), review.id), JSON.parse(JSON.stringify(review)));
+  const payload = JSON.parse(JSON.stringify(review));
+  return setDoc(doc(reviews(uid), review.id), payload, { mergeFields: Object.keys(payload) });
+}
+export function solveCloudPuzzle(uid: string, id: string, ply: number) {
+  return updateDoc(doc(reviews(uid), id), new FieldPath('solvedPuzzles', String(ply)), true);
 }
 export function deleteCloudReview(uid: string, id: string) {
   return deleteDoc(doc(reviews(uid), id));

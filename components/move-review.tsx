@@ -36,11 +36,13 @@ const pieces = Object.fromEntries(['w', 'b'].flatMap(color =>
     </span>];
   })));
 
-export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice, boardPreferences, boardRef }: {
+export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice, boardPreferences, boardRef, onPuzzleSolved, puzzleSaving }: {
   data: Analysis; ply: number; setPly: (ply: number) => void; side: 'w' | 'b'; summary: () => void;
   game: ImportedGame; depth: number; practice?: (solved: boolean) => void;
   boardPreferences: ReturnType<typeof useBoardPreferences>;
   boardRef: Ref<HTMLDivElement>;
+  onPuzzleSolved?: () => void;
+  puzzleSaving?: boolean;
 }) {
   const [flipped, setFlipped] = useState(side === 'b');
   const [arrows, setArrows] = useState(true);
@@ -145,13 +147,20 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   function play(from: string, to: string) {
     if (preview || retry === 'checking' || retry === 'solved' || retry === 'solution') return false;
     const board = new Chess(fen);
-    try { board.move({ from, to, promotion }); }
+    let played;
+    try { played = board.move({ from, to, promotion }); }
     catch { return false; }
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     const next = { fen: board.fen(), ply };
     if (retry && row) {
+      if (line && played.lan === line.pv[0]) {
+        setVariation({ ...next, score: line });
+        setRetry('solved');
+        onPuzzleSolved?.();
+        return false;
+      }
       setRetry('checking');
       setLiveError('');
       evaluate(next.fen, depth, 1, controller.signal).then(({ score }) => {
@@ -159,6 +168,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
         if (acceptsRetry(row.before, expectedPoints(score, row.move.color))) {
           setVariation({ ...next, score });
           setRetry('solved');
+          onPuzzleSolved?.();
         } else setRetry('wrong');
       }).catch(() => {
         if (!controller.signal.aborted) { setRetry('ready'); setLiveError('Could not evaluate this move. Try again.'); }
@@ -181,10 +191,10 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   }
 
   return <section onKeyDown={event => {
-    if (event.defaultPrevented || ['INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
+    if (onPuzzleSolved || event.defaultPrevented || ['INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
     const target = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: last }[event.key];
     if (target !== undefined) { event.preventDefault(); jump(target); }
-  }} tabIndex={0} aria-label="Move review" className="review-enter analysis-desk">
+  }} tabIndex={0} aria-label={onPuzzleSolved ? 'Practice puzzle' : 'Move review'} className={'review-enter analysis-desk' + (onPuzzleSolved ? ' profile-puzzle-board' : '')}>
     <div className="desk-board-column" ref={boardRef} tabIndex={-1} role="region" aria-label="Review board">
     <div className="desk-players">
       {playerOrder.map(color => <div className="desk-player" key={color}>
@@ -308,7 +318,9 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
             <button className="control" onClick={() => { setSolution(true); setRetry('solution'); }}>Show solution</button>
           </>}
           {(retry === 'solved' || retry === 'solution') &&
-            <button className="control" onClick={() => practice ? practice(retry === 'solved') : jump(Math.min(last, ply + 1))}>Continue</button>}
+            <button className="control" disabled={puzzleSaving} onClick={() => practice ? practice(retry === 'solved') : jump(Math.min(last, ply + 1))}>
+              {puzzleSaving ? 'Saving solution…' : 'Continue'}
+            </button>}
         </> : current ? <>
           <p role="status">{liveError || (current.score ? 'White expected points: ' + white + '%' : 'Evaluating variation…')}</p>
           <button className="control mt-2" onClick={backToGame}>Back to game</button>

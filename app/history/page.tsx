@@ -1,17 +1,25 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import { useAccount } from '../../components/use-account';
-import { deleteCloudReview, listCloudReviews } from '../../lib/store/cloud';
-import { deleteLocalReview, historyStats, listLocalReviews, mySummary, type SavedReview } from '../../lib/store/history';
+import { ProfilePractice } from '../../components/profile-practice';
+import { deleteCloudReview, listCloudReviews, solveCloudPuzzle } from '../../lib/store/cloud';
+import { deleteLocalReview, historyStats, listLocalReviews, mySummary, solveLocalPuzzle, type SavedReview } from '../../lib/store/history';
 
 export default function History() {
+  return <Suspense fallback={<p role="status" className="mx-auto max-w-4xl px-4 py-8">Loading profile…</p>}><Profile /></Suspense>;
+}
+
+function Profile() {
   const account = useAccount();
-  const [reviews, setReviews] = useState<SavedReview[]>();
+  const practice = useSearchParams().get('tab') === 'practice';
+  const [library, setLibrary] = useState<{ uid: string | undefined; items: SavedReview[]; cloudIds: Set<string> }>();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<string>();
   const [deleting, setDeleting] = useState(false);
   const uid = account.user?.uid;
+  const reviews = account.user !== undefined && library?.uid === uid ? library?.items : undefined;
   const accountName = account.user?.displayName?.trim();
   const accountEmail = account.user?.email;
   useEffect(() => {
@@ -22,9 +30,14 @@ export default function History() {
       if (!active) return;
       const merged = new Map<string, SavedReview>();
       for (const entry of [local, cloud]) if (entry.status === 'fulfilled') {
-        for (const review of entry.value) if ((merged.get(review.id)?.savedAt ?? 0) <= review.savedAt) merged.set(review.id, review);
+        for (const review of entry.value) {
+          const previous = merged.get(review.id);
+          const latest = previous && previous.savedAt > review.savedAt ? previous : review;
+          merged.set(review.id, { ...latest, solvedPuzzles: { ...previous?.solvedPuzzles, ...review.solvedPuzzles } });
+        }
       }
-      setReviews([...merged.values()].sort((a, b) => b.savedAt - a.savedAt));
+      setLibrary({ uid, items: [...merged.values()].sort((a, b) => b.savedAt - a.savedAt),
+        cloudIds: new Set(cloud.status === 'fulfilled' ? cloud.value.map(review => review.id) : []) });
       setError(local.status === 'rejected' || cloud.status === 'rejected' ? 'Some saved reviews could not be loaded.' : '');
     }
     void load();
@@ -36,10 +49,16 @@ export default function History() {
     try {
       if (uid) await deleteCloudReview(uid, id);
       await deleteLocalReview(id);
-      setReviews(items => items?.filter(item => item.id !== id));
+      setLibrary(current => current?.uid === uid && current ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
       setSelected(undefined);
     } catch { setError('Could not delete this review. Try again.'); }
     finally { setDeleting(false); }
+  }
+  async function saveSolution(id: string, ply: number) {
+    if (uid && library?.cloudIds.has(id)) await solveCloudPuzzle(uid, id, ply);
+    else await solveLocalPuzzle(id, ply);
+    setLibrary(current => current?.uid === uid && current ? { ...current, items: current.items.map(review => review.id === id ?
+      { ...review, solvedPuzzles: { ...review.solvedPuzzles, [ply]: true } } : review) } : current);
   }
   const stats = historyStats(reviews ?? []);
   const average = (value: number | null, suffix = '') => value === null ? '—' : value.toFixed(1) + suffix;
@@ -60,6 +79,11 @@ export default function History() {
       </button>
     )}
     {(error || account.error) && <p role="alert">{error || account.error}</p>}
+    <nav aria-label="Profile sections" className="mb-5 flex flex-wrap gap-2">
+      <Link href="/history" aria-current={!practice ? 'page' : undefined} className="control inline-flex items-center">Review history</Link>
+      <Link href="/history?tab=practice" aria-current={practice ? 'page' : undefined} className="control inline-flex items-center">Practice</Link>
+    </nav>
+    {practice ? reviews ? <ProfilePractice key={uid ?? 'guest'} reviews={reviews} uid={uid} save={saveSolution} /> : <p role="status">Loading puzzles…</p> : <>
     <h2 className="section-title mb-4 mt-8">Review history</h2>
     {reviews === undefined ? <p>Loading reviews…</p> : !reviews.length ?
       <div className="panel p-6"><p className="mb-4 text-[var(--muted)]">No reviews yet.</p><Link className="primary inline-flex items-center" href="/">Import a game</Link></div> : <>
@@ -91,5 +115,6 @@ export default function History() {
           </li>;
         })}</ul>
       </>}
+    </>}
   </main>;
 }

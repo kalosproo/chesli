@@ -164,6 +164,9 @@ body {
 .desk-navigation { display: grid; gap: .45rem; }
 .desk-navigation button { min-height: 42px; }
 .desk-navigation button[aria-label] { font-size: 1.25rem; }
+.profile-puzzle-board :is(.desk-move-strip, .desk-tabs, .desk-chart, .desk-navigation, [role="meter"]) { display: none; }
+.profile-puzzle-board .review-board-layout { grid-template-columns: minmax(0, 1fr); }
+.profile-puzzle-board .desk-tab-bar { display: flex; justify-content: flex-end; }
 @media (min-width: 1024px) {
   .analysis-desk { grid-template-columns: minmax(0, 1.46fr) minmax(0, 1fr); }
   .desk-board-column { width: min(100%, 680px); }
