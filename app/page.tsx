@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Chess } from 'chess.js';
@@ -58,17 +58,29 @@ export default function Home() {
       setProfileStatus('Could not save this username. Try again.');
     } finally { setSavingProfile(false); }
   }
-  const [games, setGames] = useState<ImportedGame[]>([]);
+  const [games, setGames] = useState<ImportedGame[]>();
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const resultsPanel = useRef<HTMLElement>(null);
   const [sides, setSides] = useState<Record<number, 'w' | 'b'>>({});
   const [importedUser, setImportedUser] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!games) return;
+    const heading = resultsHeading.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    const firstResult = resultsPanel.current?.querySelector('li') ?? resultsPanel.current ?? heading;
+    const belowFold = firstResult.getBoundingClientRect().bottom > window.innerHeight;
+    heading.scrollIntoView({ block: belowFold ? 'start' : 'nearest' });
+  }, [games]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loadingUsername) return;
     setBusy(true);
     setError('');
-    setGames([]);
+    setGames(undefined);
     setSides({});
     try {
       if (source === 'pgn') {
@@ -97,9 +109,9 @@ export default function Home() {
     }
     router.push('/review/' + id);
   }
-  return <main className="home-shell">
-    <div className="landing-grid">
-      <section aria-labelledby="home-title">
+  return <main className={games ? 'home-shell home-shell-results' : 'home-shell'}>
+    <div className={games ? 'landing-grid import-results-grid' : 'landing-grid'}>
+      {!games && <section aria-labelledby="home-title">
         <h1 id="home-title" className="hero-title">See the move <em>you missed.</em></h1>
         <p className="hero-copy">Review your chess games with Stockfish in your browser. Spot the turning points and practise better moves.</p>
         <div className="hero-board" aria-hidden="true">
@@ -111,13 +123,13 @@ export default function Home() {
               style={{ backgroundImage: 'url(/pieces/' + piece.color + piece.type.toUpperCase() + '.png)' }} />}
           </span>)}
         </div>
-      </section>
+      </section>}
       <section className="panel import-panel min-w-0" aria-labelledby="import-title">
     <h2 id="import-title" className="section-title mb-4">Import a game</h2>
     <fieldset className="source-tabs mb-5" disabled={busy}>
       <legend className="sr-only">Import source</legend>
       {(Object.keys(sources) as Source[]).map(key => <button type="button" key={key} aria-pressed={source === key}
-        onClick={() => { setSource(key); setUsernameOverride(undefined); setProfileStatus(''); setGames([]); setError(''); }}>{sources[key]}</button>)}
+        onClick={() => { setSource(key); setUsernameOverride(undefined); setProfileStatus(''); setGames(undefined); setError(''); }}>{sources[key]}</button>)}
     </fieldset>
     <form onSubmit={submit} className="grid gap-3">
       {source === 'pgn' ? <>
@@ -154,16 +166,23 @@ export default function Home() {
         {busy ? 'Importing…' : 'Import games'}
       </button>
     </form>
-    {error && <p role="alert" className="mt-4 text-[#ffb9ac]">{error}</p>}
+    {error && !games && <p role="alert" className="mt-4 text-[#ffb9ac]">{error}</p>}
       </section>
-    </div>
-    {games.length > 0 && <ul className="panel mt-8 divide-y divide-[var(--line)] px-4 sm:px-6" aria-label="Imported games">
+    {games && <section ref={resultsPanel} className="panel min-w-0 px-4 sm:px-6" aria-labelledby="import-results-title">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 py-4">
+        <h2 ref={resultsHeading} id="import-results-title" tabIndex={-1} className="section-title">Imported games</h2>
+        {games.length > 0 && <p className="text-sm font-semibold text-[var(--accent)]">{games.length} {games.length === 1 ? 'game' : 'games'} ready to review</p>}
+      </header>
+      {error && <p role="alert" className="pb-3 text-[#ffb9ac]">{error}</p>}
+      {games.length === 0 ? <p className="border-t border-[var(--line)] py-4 text-sm text-[var(--muted)]">
+        No games found. Check the username and try again.
+      </p> : <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)]" aria-label="Imported games">
       {games.map((game, index) => {
         const detected = userSide(game, importedUser);
         const side = detected ?? sides[index] ?? 'w';
         const name = ({ name, rating }: ImportedGame['white']) => rating ? name + ' (' + rating + ')' : name;
         return <li key={index} className="flex flex-wrap items-center justify-between gap-3 py-4">
-          <div><p>{name(game.white)} vs {name(game.black)}</p>
+          <div className="min-w-0 break-words"><p>{name(game.white)} vs {name(game.black)}</p>
             <p className="text-sm text-[var(--muted)]">{[game.result, game.timeControl, game.date, game.opening].filter(Boolean).join(' · ')}</p></div>
           {detected ? <p className="text-sm font-semibold text-[var(--accent)]">You played {detected === 'w' ? 'White' : 'Black'}</p> :
           <label className="flex items-center gap-2">Which side are you?
@@ -174,7 +193,9 @@ export default function Home() {
           <button className="primary" onClick={() => review(game, side)}>Review game</button>
         </li>;
       })}
-    </ul>}
+      </ul>}
+    </section>}
+    </div>
     <footer className="mt-10"><Link href="/credits" className="text-sm text-[var(--muted)] underline">Credits</Link></footer>
   </main>;
 }
