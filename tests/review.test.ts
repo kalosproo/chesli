@@ -3,6 +3,8 @@ import { expect, test } from 'vitest';
 import { classify, sacrifice } from '../lib/review/classify';
 import { expectedPoints, gameAccuracy, moveAccuracy, volatility, winPct } from '../lib/review/math';
 import { gamePhases, isKeyMoment } from '../lib/review/phases';
+import { rankPracticeMoves } from '../lib/review/retry';
+import type { Classification } from '../lib/review/classify';
 
 test('expected points and accuracy match calculated values', () => {
   expect(winPct(0)).toBe(50);
@@ -44,4 +46,12 @@ test('endgame begins at the first qualifying position and key moments include sp
   expect(isKeyMoment(0.8, 0.7, 'Good')).toBe(true);
   expect(isKeyMoment(0.8, 0.8, 'Brilliant')).toBe(true);
   expect(isKeyMoment(0.8, 0.79, 'Best')).toBe(false);
+});
+test('practice prioritizes the player’s biggest losses and breaks ties in game order', () => {
+  const row = (ply: number, color: 'w' | 'b', classification: Classification, after: number) =>
+    ({ ply, move: { color }, classification, before: 1, after });
+  const moves = [row(1, 'w', 'Mistake', .8), row(2, 'b', 'Blunder', 0), row(3, 'w', 'Miss', .5),
+    row(5, 'w', 'Blunder', .5), row(7, 'w', 'Good', .1)];
+  expect(rankPracticeMoves(moves, 'w').map(move => move.ply)).toEqual([3, 5, 1]);
+  expect(rankPracticeMoves(moves, 'b').map(move => move.ply)).toEqual([2]);
 });

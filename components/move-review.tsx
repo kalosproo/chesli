@@ -14,7 +14,7 @@ import { MoveGradeBadge } from './move-grade-badge';
 import { ReviewChart } from './review-chart';
 import { ReviewInsights, ReviewReport } from './review-stats';
 import { EngineLines, type LinePreview } from './engine-lines';
-import { explainLine } from '../lib/review/engine-lines';
+import { explainLine, replayLine } from '../lib/review/engine-lines';
 import { BoardPreferences, boardThemes, type useBoardPreferences } from './board-preferences';
 import type { ImportedGame } from '../lib/import/pgn';
 
@@ -83,6 +83,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   const rootIndex = Math.max(0, ply - 1);
   const initialLines = data.positions[rootIndex].lines;
   const line = initialLines[0];
+  const bestMove = row && line ? sanLine(row.move.before, line.pv, 1)[0] : undefined;
   const arrow = line?.pv[0];
   const score = preview?.line ?? current?.score ?? data.positions[ply].score;
   const white = Math.round(expectedPoints(score, 'w') * 100);
@@ -133,6 +134,13 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   function jump(target: number) {
     backToGame();
     setPly(Math.min(last, Math.max(0, target)));
+  }
+  function compareBest() {
+    if (!row || !line) return;
+    const moves = replayLine(row.move.before, line);
+    if (!moves.length) return;
+    backToGame();
+    setPreview({ line, moves, step: 1 });
   }
   function play(from: string, to: string) {
     if (preview || retry === 'checking' || retry === 'solved' || retry === 'solution') return false;
@@ -284,7 +292,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
         {tab === 'Report' && <ReviewReport review={data.review} game={game} summary={summary} />}
       </div>
       <div role="tabpanel" id={tabsId + '-panel-Insights'} aria-labelledby={tabsId + '-Insights'} tabIndex={0} hidden={tab !== 'Insights'}>
-        {tab === 'Insights' && <ReviewInsights review={data.review} ply={ply} openMove={index => { jump(index); setTab('Analysis'); tabButtons.current[1]?.focus(); }} />}
+        {tab === 'Insights' && <ReviewInsights review={data.review} ply={ply} side={side} openMove={index => { jump(index); setTab('Analysis'); tabButtons.current[1]?.focus(); }} />}
       </div>
       <div role="tabpanel" id={tabsId + '-panel-Analysis'} aria-labelledby={tabsId + '-Analysis'} tabIndex={0} hidden={tab !== 'Analysis'}>
       <div className="desk-tab-content">
@@ -309,11 +317,21 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
             <p className="text-sm text-[var(--muted)]">{gradeGuide[row.classification]}</p>
             <p>{coach(row.move, row.classification, data.positions[ply - 1], data.positions[ply], side)}</p>
             <div className="grade-impact"><span>{row.move.color === 'w' ? 'White' : 'Black'} expected score</span>
-              <strong>{Math.round(row.before * 100)}% <span aria-hidden="true">→</span><span className="sr-only">to</span> {Math.round(row.after * 100)}%</strong></div>
+              <strong>{Math.round(row.before * 100)}% <span aria-hidden="true">→</span><span className="sr-only">to</span> {Math.round(row.after * 100)}%</strong>
+              <div className="grade-bars" aria-hidden="true">
+                <span style={{ width: row.before * 100 + '%' }} /><span style={{ width: row.after * 100 + '%' }} />
+              </div>
+            </div>
+            {bestMove && bestMove !== row.move.san && <div className="review-comparison">
+              <span>Played <strong>{row.move.san}</strong></span>
+              <span>Stockfish <strong>{bestMove}</strong></span>
+              <button type="button" className="control" onClick={preview ? backToGame : compareBest}>
+                {preview ? 'Show played move' : 'Preview best move'}
+              </button>
+            </div>}
           </>}
           {!preview && row && canRetry(row.classification) && <div className="mt-2 flex flex-wrap gap-2">
-            <button className="control" onClick={() => { setSolution(false); setRetry('ready'); }}>Retry</button>
-            <button className="control" aria-pressed={solution} onClick={() => setSolution(!solution)}>Show best move</button>
+            <button className="control" onClick={() => { setSolution(false); setRetry('ready'); }}>Try a better move</button>
           </div>}
         </>}
       </section>

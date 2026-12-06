@@ -11,7 +11,10 @@ export const gradeOrder: readonly Classification[] = ['Brilliant', 'Great', 'Bes
 export const percent = (value: number | null) => value === null ? '—' : value.toFixed(1) + '%';
 const animated = new WeakSet<Analysis>();
 
-export function Summary({ data, game, jump, practice }: { data: Analysis; game: ImportedGame; jump: (ply: number) => void; practice?: () => void }) {
+export function Summary({ data, game, jump, practice, practiceMoves }: {
+  data: Analysis; game: ImportedGame; jump: (ply: number) => void; practice?: () => void;
+  practiceMoves: Analysis['review']['moves'];
+}) {
   const whiteNumber = useRef<HTMLSpanElement>(null);
   const blackNumber = useRef<HTMLSpanElement>(null);
   const { review } = data;
@@ -39,8 +42,26 @@ export function Summary({ data, game, jump, practice }: { data: Analysis; game: 
     <div className="flex flex-wrap gap-2">
       <button className="primary" onClick={() => jump(1)}>Start review</button>
       <button className="control" disabled={!review.keys.length} onClick={() => jump(review.keys[0])}>Key moments</button>
-      <button className="control" disabled={!practice} onClick={practice}>Practice mistakes</button>
     </div>
+    {practice && <section className="panel review-priorities" aria-labelledby="review-priorities-title">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="review-priorities-title" className="section-title">Your biggest missed chances</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">Ranked by the drop in your expected score.</p>
+        </div>
+        <button className="primary" onClick={practice}>Practice mistakes <span aria-hidden="true">· {practiceMoves.length}</span></button>
+      </header>
+      <ol className="review-priority-list">
+        {practiceMoves.slice(0, 3).map(row => {
+          const turn = Math.ceil(row.ply / 2) + (row.move.color === 'w' ? '.' : '…');
+          return <li key={row.ply}><button type="button" className="review-priority" onClick={() => jump(row.ply)}>
+            <MoveGradeBadge grade={row.classification} />
+            <span><strong>{turn} {row.move.san}</strong><small>{row.phase} · {row.classification}</small></span>
+            <span className="review-priority-impact">{Math.round(row.before * 100)}% → {Math.round(row.after * 100)}%</span>
+          </button></li>;
+        })}
+      </ol>
+    </section>}
     <div className="grid grid-cols-2 gap-3">
       {([['White', game.white, review.white], ['Black', game.black, review.black]] as const).map(([side, player, result]) =>
         <article key={side} className="panel min-w-0 p-3 sm:p-5">

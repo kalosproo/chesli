@@ -9,7 +9,7 @@ import { AnalysisChart } from './review-chart';
 import type { Score } from '../lib/review/math';
 import { MoveReview } from './move-review';
 import { useBoardPreferences } from './board-preferences';
-import { canRetry } from '../lib/review/retry';
+import { rankPracticeMoves } from '../lib/review/retry';
 import { useAccount } from './use-account';
 import { loadCloudReview, saveCloudReview } from '../lib/store/cloud';
 import { compactReview, loadLocalReview, restoreReview, saveLocalReview, type ReviewDraft, type SavedReview } from '../lib/store/history';
@@ -26,6 +26,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const [progress, setProgress] = useState<{ scores: Score[]; total: number }>({ scores: [], total: 0 });
   const [ply, setPly] = useState<number | null>(null);
   const [practice, setPractice] = useState<{ plies: number[]; index: number; solved: number }>();
+  const [practiceResult, setPracticeResult] = useState<{ solved: number; total: number }>();
   const controller = useRef<AbortController | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const account = useAccount();
@@ -86,6 +87,7 @@ export function ReviewScreen({ id }: { id: string }) {
     setError('');
     setProgress({ scores: [], total: 0 });
     setPly(null);
+    setPracticeResult(undefined);
     try {
       const result = (saved && await restoreReview(saved, run.signal)) ??
         await buildReview(source.game.pgn, usingDepth, run.signal, (total, score) =>
@@ -113,8 +115,7 @@ export function ReviewScreen({ id }: { id: string }) {
     return () => cancelAnimationFrame(frame);
   }, [draft, savedForOpen, accountReady]);
 
-  const practicePlies = draft && data ? data.review.moves
-    .filter(row => row.move.color === draft.side && canRetry(row.classification)).map(row => row.ply) : [];
+  const practiceMoves = draft && data ? rankPracticeMoves(data.review.moves, draft.side) : [];
   function openPosition(value: number) {
     setPractice(undefined);
     setPly(value);
@@ -156,9 +157,12 @@ export function ReviewScreen({ id }: { id: string }) {
       {error && <p role="alert">{error}</p>}
       {(saveError || account.error) && <p role="alert">{saveError || account.error}</p>}
       {data && !busy && ply === null && uid && <button className="control mb-4" onClick={() => persist(data, draft, analysedDepth)}>Save review</button>}
-      {practice && <p role="status" className="mb-3">Solved {practice.solved} of {practice.plies.length}</p>}
-      {data && (ply === null ? <Summary data={data} game={draft.game} jump={openPosition}
-        practice={practicePlies.length ? () => {
+      {practice && <p role="status" className="mb-3 text-sm text-[var(--muted)]">Practice {practice.index + 1} of {practice.plies.length} · {practice.solved} solved</p>}
+      {practiceResult && ply === null && <p role="status" className="panel mb-3 p-3">Practice complete · {practiceResult.solved} of {practiceResult.total} solved</p>}
+      {data && (ply === null ? <Summary data={data} game={draft.game} jump={openPosition} practiceMoves={practiceMoves}
+        practice={practiceMoves.length ? () => {
+          const practicePlies = practiceMoves.map(row => row.ply);
+          setPracticeResult(undefined);
           setPractice({ plies: practicePlies, index: 0, solved: 0 });
           setPly(practicePlies[0]);
         } : undefined} /> :
@@ -166,7 +170,11 @@ export function ReviewScreen({ id }: { id: string }) {
           setPly={value => { setPractice(undefined); setPly(value); }} side={draft.side} summary={() => { setPractice(undefined); setPly(null); }}
           practice={practice ? solved => {
             const index = practice.index + 1;
-            setPractice({ ...practice, index, solved: practice.solved + Number(solved) });
+            const totalSolved = practice.solved + Number(solved);
+            if (index === practice.plies.length) {
+              setPracticeResult({ solved: totalSolved, total: practice.plies.length });
+              setPractice(undefined);
+            } else setPractice({ ...practice, index, solved: totalSolved });
             setPly(practice.plies[index] ?? null);
           } : undefined} />)}
     </>}

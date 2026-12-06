@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ImportedGame } from '../lib/import/pgn';
 import { MoveGradeBadge } from './move-grade-badge';
 import { gradeOrder, percent, type Analysis } from './review-summary';
@@ -21,9 +22,11 @@ export function ReviewReport({ review, game, summary }: {
   </div>;
 }
 
-export function ReviewInsights({ review, ply, openMove }: {
-  review: Analysis['review']; ply: number; openMove: (ply: number) => void;
+export function ReviewInsights({ review, ply, openMove, side }: {
+  review: Analysis['review']; ply: number; openMove: (ply: number) => void; side: 'w' | 'b';
 }) {
+  const [filter, setFilter] = useState<'all' | 'you' | 'opponent'>('all');
+  const keys = review.keys.filter(index => filter === 'all' || (review.moves[index - 1].move.color === side) === (filter === 'you'));
   return <div className="desk-tab-content">
     <table className="desk-stats">
       <thead><tr><th scope="col">Accuracy by phase</th><th scope="col">White</th><th scope="col">Black</th></tr></thead>
@@ -31,15 +34,19 @@ export function ReviewInsights({ review, ply, openMove }: {
         <th scope="row">{phase}</th><td>{percent(accuracy)}</td><td>{percent(review.black.phases[index].accuracy)}</td>
       </tr>)}</tbody>
     </table>
-    <h2 className="font-semibold">Key moments <span className="text-sm font-normal text-[var(--muted)]">· {review.keys.length}</span></h2>
-    {review.keys.length ? <ol className="desk-key-moves">
-      {review.keys.map(index => {
+    <h2 className="font-semibold">Key moments <span className="text-sm font-normal text-[var(--muted)]">· {keys.length}</span></h2>
+    <div role="group" aria-label="Filter key moments" className="review-filters">
+      {([['all', 'All moves'], ['you', 'Your moves'], ['opponent', 'Opponent']] as const).map(([key, label]) =>
+        <button key={key} type="button" className="control" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
+    </div>
+    {keys.length ? <ol className="desk-key-moves">
+      {keys.map(index => {
         const row = review.moves[index - 1];
         const turn = Math.ceil(index / 2) + (row.move.color === 'w' ? '.' : '…');
         return <li key={index}><button type="button" className="desk-key-move" aria-current={ply === index ? 'step' : undefined} onClick={() => openMove(index)}>
           <MoveGradeBadge grade={row.classification} /><strong>{turn} {row.move.san}</strong><span>{row.classification}</span>
         </button></li>;
       })}
-    </ol> : <p className="text-sm text-[var(--muted)]">No key moments were flagged in this game.</p>}
+    </ol> : <p className="text-sm text-[var(--muted)]">No key moments for {filter === 'all' ? 'this game' : filter === 'you' ? 'your side' : 'your opponent'}.</p>}
   </div>;
 }
