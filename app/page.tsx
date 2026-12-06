@@ -13,6 +13,22 @@ const displayBoard = new Chess();
 for (const move of ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']) displayBoard.move(move);
 const previewSquares = displayBoard.board().flat();
 type Source = keyof typeof sources;
+const importReturnKey = 'chesli:import-return';
+type ImportReturn = {
+  source: Source;
+  pgn: string;
+  usernameOverride?: string;
+  games: ImportedGame[];
+  sides: Record<number, 'w' | 'b'>;
+  importedUser: string;
+  scroll: number;
+  index: number;
+};
+
+function clearImportReturn() {
+  try { sessionStorage.removeItem(importReturnKey); } catch { /* Storage may be unavailable. */ }
+}
+
 export default function Home() {
   const router = useRouter();
   const [source, setSource] = useState<Source>('pgn');
@@ -61,23 +77,52 @@ export default function Home() {
   const [games, setGames] = useState<ImportedGame[]>();
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const resultsPanel = useRef<HTMLElement>(null);
+  const returnPosition = useRef<Pick<ImportReturn, 'scroll' | 'index'>>(null);
   const [sides, setSides] = useState<Record<number, 'w' | 'b'>>({});
   const [importedUser, setImportedUser] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
-    if (!games) return;
+    const frame = requestAnimationFrame(() => {
+      try {
+        const entry = sessionStorage.getItem(importReturnKey);
+        if (!entry) return;
+        const saved: ImportReturn = JSON.parse(entry);
+        returnPosition.current = { scroll: saved.scroll, index: saved.index };
+        setSource(saved.source);
+        setPgn(saved.pgn);
+        setUsernameOverride(saved.usernameOverride);
+        setSides(saved.sides);
+        setImportedUser(saved.importedUser);
+        setGames(saved.games);
+      } catch { clearImportReturn(); }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!games || loadingUsername) return;
+    const saved = returnPosition.current;
+    if (saved) {
+      returnPosition.current = null;
+      resultsPanel.current?.querySelector<HTMLButtonElement>('[data-review-index="' + saved.index + '"]')
+        ?.focus({ preventScroll: true });
+      window.scrollTo({ top: saved.scroll, behavior: 'instant' });
+      return;
+    }
     const heading = resultsHeading.current;
     if (!heading) return;
     heading.focus({ preventScroll: true });
     const firstResult = resultsPanel.current?.querySelector('li') ?? resultsPanel.current ?? heading;
     const belowFold = firstResult.getBoundingClientRect().bottom > window.innerHeight;
     heading.scrollIntoView({ block: belowFold ? 'start' : 'nearest' });
-  }, [games]);
+  }, [games, loadingUsername]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loadingUsername) return;
+    clearImportReturn();
     setBusy(true);
     setError('');
     setGames(undefined);
@@ -99,13 +144,18 @@ export default function Home() {
       setBusy(false);
     }
   }
-  function review(game: ImportedGame, side: 'w' | 'b') {
+  function review(game: ImportedGame, side: 'w' | 'b', index: number) {
     const id = crypto.randomUUID();
     try {
       sessionStorage.setItem('afterboard:import:' + id, JSON.stringify({ game, side }));
     } catch {
       setError('Could not open the review. Check that browser storage is enabled.');
       return;
+    }
+    if (games) {
+      const saved: ImportReturn = { source, pgn, usernameOverride, games, sides, importedUser, index, scroll: window.scrollY };
+      try { sessionStorage.setItem(importReturnKey, JSON.stringify(saved)); }
+      catch { clearImportReturn(); }
     }
     router.push('/review/' + id);
   }
@@ -129,7 +179,7 @@ export default function Home() {
     <fieldset className="source-tabs mb-5" disabled={busy}>
       <legend className="sr-only">Import source</legend>
       {(Object.keys(sources) as Source[]).map(key => <button type="button" key={key} aria-pressed={source === key}
-        onClick={() => { setSource(key); setUsernameOverride(undefined); setProfileStatus(''); setGames(undefined); setError(''); }}>{sources[key]}</button>)}
+        onClick={() => { if (key === source) return; clearImportReturn(); setSource(key); setUsernameOverride(undefined); setProfileStatus(''); setGames(undefined); setError(''); }}>{sources[key]}</button>)}
     </fieldset>
     <form onSubmit={submit} className="grid gap-3">
       {source === 'pgn' ? <>
@@ -190,7 +240,7 @@ export default function Home() {
               <option value="w">White</option><option value="b">Black</option>
             </select>
           </label>}
-          <button className="primary" onClick={() => review(game, side)}>Review game</button>
+          <button className="primary" data-review-index={index} onClick={() => review(game, side, index)}>Review game</button>
         </li>;
       })}
       </ul>}
