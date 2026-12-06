@@ -19,11 +19,15 @@ export default function Home() {
   const [pgn, setPgn] = useState('');
   const [usernameOverride, setUsernameOverride] = useState<string>();
   const [profile, setProfile] = useState<{ uid: string; defaults: ImportDefaults }>();
+  const [usernameAttempt, setUsernameAttempt] = useState(0);
+  const [usernameFailure, setUsernameFailure] = useState<{ uid: string; attempt: number }>();
   const [profileStatus, setProfileStatus] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const account = useAccount();
   const uid = account.user?.uid;
   const defaults = profile?.uid === uid ? profile?.defaults : undefined;
+  const usernameFailed = Boolean(uid && usernameFailure?.uid === uid && usernameFailure.attempt === usernameAttempt && !defaults);
+  const loadingUsername = source !== 'pgn' && (account.user === undefined || Boolean(uid && !defaults && !usernameFailed));
   const username = source === 'pgn' ? '' : usernameOverride ?? defaults?.[source] ?? '';
   useEffect(() => {
     if (!uid) return;
@@ -31,10 +35,10 @@ export default function Home() {
     void loadImportDefaults(uid).then(defaults => {
       if (active) setProfile({ uid, defaults });
     }).catch(() => {
-      if (active) setProfileStatus('Could not load saved usernames.');
+      if (active) setUsernameFailure({ uid, attempt: usernameAttempt });
     });
     return () => { active = false; };
-  }, [uid]);
+  }, [uid, usernameAttempt]);
 
   async function saveUsername() {
     if (!uid || !defaults || source === 'pgn') return;
@@ -61,6 +65,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loadingUsername) return;
     setBusy(true);
     setError('');
     setGames([]);
@@ -124,8 +129,20 @@ export default function Home() {
           try { setPgn(await file.text()); setError(''); }
           catch { setError('Could not read the file. Try pasting the PGN instead.'); }
         }} /></label>
-      </> : <label className="grid gap-2">{sources[source]} username<input autoComplete="off" className="field"
-        value={username} onChange={event => { setUsernameOverride(event.target.value); setProfileStatus(''); }} /></label>}
+      </> : <>
+        <label className="grid gap-2">{sources[source]} username<input autoComplete="off" className="field"
+          disabled={loadingUsername} placeholder={loadingUsername ? 'Loading username…' : undefined}
+          aria-describedby={loadingUsername || usernameFailed ? 'username-state' : undefined}
+          value={username} onChange={event => { setUsernameOverride(event.target.value); setProfileStatus(''); }} /></label>
+        {loadingUsername && <p id="username-state" role="status" className="flex items-center gap-2 text-sm text-[var(--muted)]">
+          <span aria-hidden="true" className="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+          Loading username…
+        </p>}
+        {usernameFailed && <div className="flex flex-wrap items-center gap-2">
+          <p id="username-state" role="alert" className="text-sm text-[#ffb9ac]">Couldn’t load your saved username. You can enter it manually.</p>
+          <button type="button" className="control" onClick={() => setUsernameAttempt(value => value + 1)}>Retry username</button>
+        </div>}
+      </>}
       {source !== 'pgn' && uid && defaults && <button type="button" className="control justify-self-start"
         disabled={savingProfile || (defaults[source] ?? '') === username.trim()} onClick={saveUsername}>
         {savingProfile ? 'Saving…' : username.trim() ? 'Save as default' : 'Clear default'}
@@ -133,7 +150,7 @@ export default function Home() {
       {source !== 'pgn' && account.user === null && <button type="button" className="text-left text-sm text-[var(--muted)] underline"
         onClick={account.changeAccount}>Sign in to save import usernames</button>}
       {(profileStatus || account.error) && <p role="status" className="text-sm text-[var(--muted)]">{profileStatus || account.error}</p>}
-      <button disabled={busy} className="primary mt-2 w-full">
+      <button disabled={busy || loadingUsername} className="primary mt-2 w-full">
         {busy ? 'Importing…' : 'Import games'}
       </button>
     </form>

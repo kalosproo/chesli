@@ -33,6 +33,10 @@ export function ReviewScreen({ id }: { id: string }) {
   const boardPreferences = useBoardPreferences(uid);
   const accountReady = account.user !== undefined;
   const [saveError, setSaveError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [cloudLookup, setCloudLookup] = useState<{ id: string; uid: string; attempt: number; status: 'missing' | 'failed' }>();
+  const cloudStatus = cloudLookup?.id === id && cloudLookup.uid === uid && cloudLookup.attempt === loadAttempt ? cloudLookup.status : undefined;
+  const opening = draft === undefined || (draft === null && (!accountReady || Boolean(uid && !cloudStatus)));
 
   useEffect(() => {
     let active = true;
@@ -40,7 +44,7 @@ export function ReviewScreen({ id }: { id: string }) {
       let saved: Draft | null = null;
       try {
         const item = sessionStorage.getItem('afterboard:import:' + id);
-        const stored = await loadLocalReview(id);
+        const stored = await loadLocalReview(id).catch(() => undefined);
         saved = stored ?? (item ? JSON.parse(item) : null);
         if (active && stored) setSavedForOpen(stored);
       } catch { /* Browser storage may be disabled. */ }
@@ -56,12 +60,14 @@ export function ReviewScreen({ id }: { id: string }) {
     if (!uid || draft !== null) return;
     let active = true;
     void loadCloudReview(uid, id).then(saved => {
-      if (active && saved) { setDraft(saved); setDepth(saved.depth); setSavedForOpen(saved); }
+      if (!active) return;
+      if (saved) { setDraft(saved); setDepth(saved.depth); setSavedForOpen(saved); }
+      else setCloudLookup({ id, uid, attempt: loadAttempt, status: 'missing' });
     }).catch(() => {
-      if (active) setSaveError('Could not load the saved review from your account.');
+      if (active) setCloudLookup({ id, uid, attempt: loadAttempt, status: 'failed' });
     });
     return () => { active = false; };
-  }, [uid, id, draft]);
+  }, [uid, id, draft, loadAttempt]);
 
   async function persist(result: Analysis, source: Draft, useDepth: Depth) {
     const saved = compactReview(id, source, useDepth, result);
@@ -119,11 +125,20 @@ export function ReviewScreen({ id }: { id: string }) {
     <nav className="flex flex-wrap items-center gap-3" aria-label="Primary">
       <Link className="underline" href="/">Import a game</Link>
       <Link className="underline" href="/history">History</Link>
-      {account.user !== undefined && <button className="control" onClick={account.changeAccount}>
-        {account.user ? 'Sign out' : 'Sign in to save your reviews across devices'}
-      </button>}
     </nav>
-    {draft === undefined ? <p>Loading review…</p> : !draft ? <p className="mt-4">No game found. Import a game to start.</p> : <>
+    {opening ? <section role="status" className="panel mt-6 flex items-center gap-3 p-5">
+      <span aria-hidden="true" className="size-5 shrink-0 rounded-full border-2 border-[var(--accent)] border-r-transparent motion-safe:animate-spin" />
+      <span>Loading review…</span>
+    </section> : !draft ? <section className="panel mt-6 grid justify-items-start gap-3 p-5">
+      <div role={cloudStatus === 'failed' ? 'alert' : undefined}>
+        <h1 className="section-title">{cloudStatus === 'failed' ? 'Couldn’t load this review' : 'Review not found'}</h1>
+        <p className="mt-1 text-sm text-[var(--muted)]">{cloudStatus === 'failed' ? 'Try loading the saved review again.' :
+          uid ? 'This game isn’t saved on this device or in your Chesli profile.' :
+            'This game isn’t saved on this device. Open Profile to sign in and check your saved reviews.'}</p>
+      </div>
+      {cloudStatus === 'failed' ? <button type="button" className="control" onClick={() => setLoadAttempt(value => value + 1)}>Retry review</button> :
+        <Link className="primary" href={uid ? '/' : '/history'}>{uid ? 'Import a game' : 'Open Profile'}</Link>}
+    </section> : <>
       <h1 className={ply === null ? 'review-title my-6 break-words' : 'sr-only'}>{draft.game.white.name} <span className="text-[var(--accent)]">vs</span> {draft.game.black.name}</h1>
       {ply === null && <div className="mb-5 flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2">Engine depth
