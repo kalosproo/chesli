@@ -1,6 +1,6 @@
 'use client';
 
-import { Chess } from 'chess.js';
+import { Chess, type Square } from 'chess.js';
 import { animate } from 'animejs';
 import { Chessboard } from 'react-chessboard';
 import { coach, sanLine } from '../lib/coach/coach';
@@ -13,6 +13,9 @@ import type { Analysis } from './review-summary';
 import { MoveGradeBadge } from './move-grade-badge';
 import { ReviewChart } from './review-chart';
 import { ReviewInsights, ReviewReport } from './review-stats';
+import { EngineLines, type LinePreview } from './engine-lines';
+import { explainLine } from '../lib/review/engine-lines';
+import { BoardPreferences, boardThemes, useBoardPreferences } from './board-preferences';
 import type { ImportedGame } from '../lib/import/pgn';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
@@ -40,8 +43,12 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   const [flipped, setFlipped] = useState(side === 'b');
   const [arrows, setArrows] = useState(true);
   const [selection, setSelection] = useState<string>();
+  const boardPreferences = useBoardPreferences();
+  const { preferences } = boardPreferences;
+  const [showcase, setShowcase] = useState(0);
   const [promotion, setPromotion] = useState('q');
   const [variation, setVariation] = useState<{ fen: string; ply: number; score?: Score }>();
+  const [preview, setPreview] = useState<LinePreview>();
   const [liveError, setLiveError] = useState('');
   const [retry, setRetry] = useState<'ready' | 'checking' | 'wrong' | 'solved' | 'solution' | null>(practice ? 'ready' : null);
   const [hint, setHint] = useState(false);
@@ -57,11 +64,24 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   const last = data.review.moves.length;
   const row = data.review.moves[ply - 1];
   const current = variation?.ply === ply ? variation : undefined;
-  const fen = (retry === 'solution' || retry === 'solved') && current ? current.fen :
+  const previewMove = preview?.moves[preview.step - 1];
+  const gameFen = (retry === 'solution' || retry === 'solved') && current ? current.fen :
     (retry || solution) && row ? row.move.before : current?.fen ?? data.fens[ply];
-  const line = data.positions[Math.max(0, ply - 1)].lines[0];
+  const fen = previewMove?.after ?? gameFen;
+  const position = new Chess(fen);
+  const legal = selection && preferences.legalMoves && !preview
+    ? new Map(position.moves({ square: selection as Square, verbose: true }).map(move => [move.to, Boolean(move.captured)]))
+    : undefined;
+  const lastMove = previewMove ?? (!current && !retry && !solution ? row?.move : undefined);
+  const [light, dark] = boardThemes[preferences.theme];
+  const resultLabel = ply === last && !current && !preview && !retry
+    ? ({ '1-0': 'White wins', '0-1': 'Black wins', '1/2-1/2': 'Draw' }[game.result] ?? (position.isCheckmate() ? 'Checkmate' : undefined))
+    : undefined;
+  const rootIndex = Math.max(0, ply - 1);
+  const initialLines = data.positions[rootIndex].lines;
+  const line = initialLines[0];
   const arrow = line?.pv[0];
-  const score = current?.score ?? data.positions[ply].score;
+  const score = preview?.line ?? current?.score ?? data.positions[ply].score;
   const white = Math.round(expectedPoints(score, 'w') * 100);
   const nextKey = data.review.keys.find(key => key > ply);
   const playerOrder = flipped ? ['black', 'white'] as const : ['white', 'black'] as const;
@@ -100,6 +120,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
   function backToGame() {
     request.current?.abort();
     setVariation(undefined);
+    setPreview(undefined);
     setSelection(undefined);
     setLiveError('');
     setRetry(null);
@@ -111,7 +132,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
     setPly(Math.min(last, Math.max(0, target)));
   }
   function play(from: string, to: string) {
-    if (retry === 'checking' || retry === 'solved' || retry === 'solution') return false;
+    if (preview || retry === 'checking' || retry === 'solved' || retry === 'solution') return false;
     const board = new Chess(fen);
     try { board.move({ from, to, promotion }); }
     catch { return false; }
@@ -143,8 +164,9 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
     return true;
   }
   function chooseSquare(square: string, occupied: boolean) {
+    if (preview) return;
     if (selection && selection !== square && play(selection, square)) setSelection(undefined);
-    else setSelection(selection === square || !occupied ? undefined : square);
+    else setSelection(selection !== square && occupied && position.get(square as Square)?.color === position.turn() ? square : undefined);
   }
 
   return <section onKeyDown={event => {
@@ -165,24 +187,38 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
         className="relative h-3 overflow-hidden rounded-full border border-[var(--line)] bg-[var(--field)] lg:h-auto">
         <div ref={bar} className="absolute bottom-0 left-0 h-full w-[var(--eval,50%)] bg-[var(--accent)] lg:h-[var(--eval,50%)] lg:w-full" />
       </div>
-      <div className="board-frame min-w-0">
+      <div className={'board-frame min-w-0 relative' + (preferences.magnify ? ' board-magnify' : '')}>
+        {showcase > 0 && preferences.showcase && !reducedMotion && <span key={showcase} className="board-theme-sweep" aria-hidden="true" />}
+        {resultLabel && <span role="status" className={'board-result' + (preferences.result ? ' board-result-motion' : '')}>{resultLabel}</span>}
         <Chessboard options={{
           position: fen, pieces, boardOrientation: flipped ? 'black' : 'white', showAnimations: !reducedMotion, animationDurationInMs: 185,
+          allowDragging: !preview,
+          showNotation: preferences.coordinates,
+          canDragPiece: ({ square }) => !!square && position.get(square as Square)?.color === position.turn(),
+          onPieceDrag: ({ square }) => setSelection(square ?? undefined),
+          onPieceDragCancel: () => setSelection(undefined),
+          draggingPieceStyle: preferences.magnify ? { scale: '1.12' } : undefined,
           boardStyle: { display: 'grid', gridTemplateColumns: 'repeat(8,minmax(0,1fr))', gridTemplateRows: 'repeat(8,minmax(0,1fr))',
             gap: 0, width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 0 },
           squareStyle: { width: '100%', height: '100%', minWidth: 0, minHeight: 0 },
-          lightSquareStyle: { backgroundColor: '#e0e6e2' }, darkSquareStyle: { backgroundColor: '#4d6561' },
-          arrows: arrow && (solution || (!retry && arrows && !current)) ? [{ startSquare: arrow.slice(0, 2), endSquare: arrow.slice(2, 4), color: '#d18b2cce' }] : [],
-          onPieceDrop: ({ sourceSquare, targetSquare }) => Boolean(targetSquare && play(sourceSquare, targetSquare)),
+          lightSquareStyle: { backgroundColor: light }, darkSquareStyle: { backgroundColor: dark },
+          arrows: !preview && arrow && (solution || (!retry && arrows && !current)) ? [{ startSquare: arrow.slice(0, 2), endSquare: arrow.slice(2, 4), color: '#d18b2cce' }] : [],
+          onPieceDrop: ({ sourceSquare, targetSquare }) => {
+            setSelection(undefined);
+            return Boolean(targetSquare && play(sourceSquare, targetSquare));
+          },
           onSquareClick: ({ square, piece }) => chooseSquare(square, Boolean(piece)),
           squareRenderer: ({ square, piece, children }) => <div className="relative h-full w-full [&>[aria-roledescription=draggable]]:h-full"
-            style={{ boxShadow: !current && !retry && !solution && (row?.move.from === square || row?.move.to === square) ? 'inset 0 0 0 100px #efb64f60' : undefined,
+            data-selected={selection === square || undefined}
+            style={{ boxShadow: preferences.lastMove && (lastMove?.from === square || lastMove?.to === square) ? 'inset 0 0 0 100px #efb64f60' : undefined,
               outline: selection === square || (hint && arrow?.slice(0, 2) === square) ? '2px solid currentColor' : undefined, outlineOffset: -2 }}>
             {children}
-            <button type="button" aria-label={square + (piece ? ' ' + piece.pieceType : '')}
+            {legal?.has(square as Square) && <span aria-hidden="true" data-legal={legal.get(square as Square) ? 'capture' : 'quiet'}
+              className={legal.get(square as Square) ? 'board-legal-ring' : 'board-legal-dot'} />}
+            <button type="button" aria-label={square + (piece ? ' ' + piece.pieceType : '') + (legal?.has(square as Square) ? legal.get(square as Square) ? ', legal capture' : ', legal move' : '')}
               className="pointer-events-none absolute inset-0 focus-visible:z-10"
               onClick={event => { event.stopPropagation(); chooseSquare(square, Boolean(piece)); }} />
-            {!retry && !current && row?.move.to === square && <span ref={badge} aria-label={row.classification}
+            {!preview && !retry && !current && row?.move.to === square && <span ref={badge} aria-label={row.classification}
               className="pointer-events-none absolute right-0 top-0 grid place-items-center [&>span]:size-5">
               <MoveGradeBadge grade={row.classification} />
             </span>}
@@ -224,6 +260,10 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
             </svg>
           </summary>
           <div className="desk-settings-panel">
+            <BoardPreferences preferences={preferences} update={next => {
+              if (next.theme !== preferences.theme) setShowcase(value => value + 1);
+              boardPreferences.update(next);
+            }} />
             <button type="button" className="control" onClick={() => setFlipped(!flipped)}>Flip board</button>
             <button type="button" className="control" aria-pressed={arrows} onClick={() => setArrows(!arrows)}>Best move arrow</button>
             <label className="flex items-center justify-between gap-2">Promote to
@@ -265,13 +305,23 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
             <div className="grade-impact"><span>{row.move.color === 'w' ? 'White' : 'Black'} expected score</span>
               <strong>{Math.round(row.before * 100)}% <span aria-hidden="true">→</span><span className="sr-only">to</span> {Math.round(row.after * 100)}%</strong></div>
           </>}
-          {line && <p className="grade-line break-words text-sm"><span>Engine line</span> {sanLine(data.fens[Math.max(0, ply - 1)], line.pv).join(' ')}</p>}
-          {row && canRetry(row.classification) && <div className="mt-2 flex flex-wrap gap-2">
+          {!preview && row && canRetry(row.classification) && <div className="mt-2 flex flex-wrap gap-2">
             <button className="control" onClick={() => { setSolution(false); setRetry('ready'); }}>Retry</button>
             <button className="control" aria-pressed={solution} onClick={() => setSolution(!solution)}>Show best move</button>
           </div>}
         </>}
       </section>
+      {!retry && !current && <EngineLines fen={data.fens[rootIndex]} depth={depth} initial={initialLines}
+        selected={preview?.line} onPreview={value => { backToGame(); setPreview(value); }} />}
+      {preview && previewMove && <section className="desk-line-preview" aria-label="Engine line preview">
+        <p role="status" className="font-semibold">Preview: {previewMove.san} <span className="text-sm text-[var(--muted)]">· {preview.step} of {preview.moves.length}</span></p>
+        <p className="text-sm text-[var(--muted)]">{explainLine(preview.moves[0], preview.line, row)}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="control" disabled={preview.step === 1} onClick={() => setPreview({ ...preview, step: preview.step - 1 })}>Previous in line</button>
+          <button type="button" className="control" disabled={preview.step === preview.moves.length} onClick={() => setPreview({ ...preview, step: preview.step + 1 })}>Next in line</button>
+          <button type="button" className="control" onClick={backToGame}>Back to game</button>
+        </div>
+      </section>}
       <ReviewChart data={data} ply={ply} jump={jump} />
       </div></div>
       <nav aria-label="Move navigation" className="desk-navigation">
