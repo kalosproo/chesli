@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import Link from 'next/link';
-import { buildReview, type Depth } from '../lib/review/analyse-game';
+import { buildReview, defaultReviewDepth, type Depth } from '../lib/review/analyse-game';
 import type { ImportedGame } from '../lib/import/pgn';
 import { Summary, type Analysis } from './review-summary';
 import { MoveReview } from './move-review';
@@ -10,14 +10,14 @@ import { useBoardPreferences } from './board-preferences';
 import { canRetry } from '../lib/review/retry';
 import { useAccount } from './use-account';
 import { loadCloudReview, saveCloudReview } from '../lib/store/cloud';
-import { compactReview, loadLocalReview, saveLocalReview, type ReviewDraft, type SavedReview } from '../lib/store/history';
+import { compactReview, loadLocalReview, restoreReview, saveLocalReview, type ReviewDraft, type SavedReview } from '../lib/store/history';
 
 type Draft = ReviewDraft & { game: ImportedGame };
 export function ReviewScreen({ id }: { id: string }) {
   const [draft, setDraft] = useState<Draft | null>();
   const [data, setData] = useState<Analysis>();
-  const [depth, setDepth] = useState<Depth>(16);
-  const [analysedDepth, setAnalysedDepth] = useState<Depth>(16);
+  const [depth, setDepth] = useState<Depth>(defaultReviewDepth);
+  const [analysedDepth, setAnalysedDepth] = useState<Depth>(defaultReviewDepth);
   const [savedForOpen, setSavedForOpen] = useState<SavedReview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -69,20 +69,20 @@ export function ReviewScreen({ id }: { id: string }) {
       local.status === 'rejected' ? 'Could not save this review on this device.' : '');
   }
 
-  async function start(source = draft, usingDepth = depth, save = true) {
+  async function start(source = draft, usingDepth = depth, saved?: SavedReview) {
     if (!source || controller.current) return;
     const run = new AbortController();
     controller.current = run;
     setBusy(true);
     setError('');
     setProgress({ done: 0, total: 0 });
-    setData(undefined);
     setPly(null);
     try {
-      const result = await buildReview(source.game.pgn, usingDepth, run.signal, (done, total) => setProgress({ done, total }));
-      if (save) await persist(result, source, usingDepth);
+      const result = (saved && await restoreReview(saved, run.signal)) ??
+        await buildReview(source.game.pgn, usingDepth, run.signal, (done, total) => setProgress({ done, total }));
       setData(result);
       setAnalysedDepth(usingDepth);
+      if (!saved) void persist(result, source, usingDepth);
     } catch (problem) {
       if (!run.signal.aborted) setError(problem instanceof Error ? problem.message : 'Could not analyse this game.');
     } finally {
@@ -90,8 +90,8 @@ export function ReviewScreen({ id }: { id: string }) {
       setBusy(false);
     }
   }
-  const restore = useEffectEvent((saved: SavedReview) => { void start(saved, saved.depth, false); });
-  const startImported = useEffectEvent((game: Draft) => { void start(game, game.depth ?? 16); });
+  const restore = useEffectEvent((saved: SavedReview) => { void start(saved, saved.depth, saved); });
+  const startImported = useEffectEvent((game: Draft) => { void start(game, game.depth ?? defaultReviewDepth); });
   useEffect(() => {
     if (!savedForOpen) return;
     const frame = requestAnimationFrame(() => restore(savedForOpen));
@@ -119,7 +119,7 @@ export function ReviewScreen({ id }: { id: string }) {
       {ply === null && <div className="mb-5 flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2">Engine depth
           <select className="control" value={depth} disabled={busy} onChange={event => setDepth(Number(event.target.value) as Depth)}>
-            <option>12</option><option>16</option><option>20</option>
+            <option value={12}>Fast (12)</option><option value={16}>Standard (16)</option><option value={20}>Deep (20)</option>
           </select>
         </label>
         {busy ? <button className="control" onClick={() => controller.current?.abort()}>Cancel</button> :
@@ -128,7 +128,7 @@ export function ReviewScreen({ id }: { id: string }) {
       {busy && <div className="panel review-enter grid gap-3 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span role="status">{progress.total && progress.done === progress.total ? 'Preparing review…' : progress.total ?
-            'Analysing position ' + (progress.done + 1) + ' of ' + progress.total : 'Loading Stockfish…'}</span>
+            'Analysing position ' + (progress.done + 1) + ' of ' + progress.total : savedForOpen && !data ? 'Opening saved review…' : 'Loading Stockfish…'}</span>
           <span className="font-semibold tabular-nums text-[var(--accent)]">{progress.total ? Math.floor(progress.done / progress.total * 100) : 0}%</span>
         </div>
         <div role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100}
@@ -139,7 +139,7 @@ export function ReviewScreen({ id }: { id: string }) {
       </div>}
       {error && <p role="alert">{error}</p>}
       {(saveError || account.error) && <p role="alert">{saveError || account.error}</p>}
-      {data && ply === null && uid && <button className="control mb-4" onClick={() => persist(data, draft, analysedDepth)}>Save review</button>}
+      {data && !busy && ply === null && uid && <button className="control mb-4" onClick={() => persist(data, draft, analysedDepth)}>Save review</button>}
       {practice && <p role="status" className="mb-3">Solved {practice.solved} of {practice.plies.length}</p>}
       {data && (ply === null ? <Summary data={data} game={draft.game} jump={value => { setPractice(undefined); setPly(value); }}
         practice={practicePlies.length ? () => {

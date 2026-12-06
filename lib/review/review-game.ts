@@ -8,7 +8,7 @@ import { gamePhases, isKeyMoment, phases } from './phases';
 export type Position = { score: Score; lines: Line[] };
 export type OpeningBook = Record<string, { eco: string; name: string }>;
 
-export function reviewGame(moves: Move[], positions: Position[], openings: OpeningBook) {
+export function reviewGame(moves: Move[], positions: Position[], openings: OpeningBook, savedGrades?: Classification[]) {
   if (positions.length !== moves.length + 1) throw new Error('Expected an evaluation for every position');
   const weights = volatility(positions.map(position => expectedPoints(position.score, 'w') * 100), moves.length);
   let previous: Classification | undefined;
@@ -20,7 +20,7 @@ export function reviewGame(moves: Move[], positions: Position[], openings: Openi
     const after = expectedPoints(next.score, move.color);
     const second = current.lines[1];
     inBook &&= Object.prototype.hasOwnProperty.call(openings, epd(move.after));
-    const classification = classify({
+    const classification = savedGrades?.[index] ?? classify({
       book: inBook,
       forced: new Chess(move.before).moves().length === 1,
       best: current.lines[0]?.pv[0] === move.lan,

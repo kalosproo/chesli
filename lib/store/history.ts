@@ -1,6 +1,8 @@
 import { del, entries, get, set } from 'idb-keyval';
+import { Chess } from 'chess.js';
 import type { ImportedGame } from '../import/pgn';
-import type { buildReview, Depth } from '../review/analyse-game';
+import { evaluate, type buildReview, type Depth } from '../review/analyse-game';
+import { reviewGame, type Position } from '../review/review-game';
 import type { Classification } from '../review/classify';
 import { sanLine } from '../coach/coach';
 
@@ -9,6 +11,7 @@ export type ReviewDraft = { game: ImportedGame; side: 'w' | 'b'; depth?: Depth }
 export type SavedReview = {
   id: string; game: ImportedGame; side: 'w' | 'b'; depth: Depth; savedAt: number;
   white: Analysis['review']['white']; black: Analysis['review']['black'];
+  positions?: Position[];
   moves: { san: string; cpOrMate: { cp: number } | { mate: number }; bestSan: string; classification: Classification }[];
 };
 const prefix = 'afterboard:review:';
@@ -17,12 +20,37 @@ export function compactReview(id: string, draft: ReviewDraft, depth: Depth, data
   const { review, positions, fens } = data;
   return {
     id, game: draft.game, side: draft.side, depth, savedAt: Date.now(), white: review.white, black: review.black,
+    positions: positions.map(({ score, lines }) => ({
+      score, lines: lines.slice(0, 2).map(line => ({ ...line, pv: line.pv.slice(0, 9) })),
+    })),
     moves: review.moves.map((row, index) => {
       const score = positions[index + 1].score;
       return { san: row.move.san, cpOrMate: score.mate === undefined ? { cp: score.cp } : { mate: score.mate },
         bestSan: sanLine(fens[index], positions[index].lines[0]?.pv ?? [], 1)[0] ?? '', classification: row.classification };
     }),
   };
+}
+
+export async function restoreReview(saved: SavedReview, signal: AbortSignal): Promise<Analysis | undefined> {
+  const board = new Chess();
+  board.loadPgn(saved.game.pgn);
+  const moves = board.history({ verbose: true });
+  if (moves.length !== saved.moves.length || moves.some((move, index) => move.san !== saved.moves[index].san)) return;
+  const fens = [moves[0]?.before ?? board.fen(), ...moves.map(move => move.after)];
+  let positions = saved.positions;
+  if (positions?.length !== fens.length) {
+    // Older saves include every score except the starting position, and only the first move of each line.
+    const start = await evaluate(fens[0], saved.depth, 1, signal);
+    positions = [start, ...saved.moves.map(({ cpOrMate: score }) => ({ score, lines: [] }))];
+    for (const [index, { bestSan }] of saved.moves.entries()) {
+      if (!bestSan) continue;
+      const move = new Chess(fens[index]).moves({ verbose: true }).find(candidate => candidate.san === bestSan);
+      if (move) positions[index].lines = [{ ...positions[index].score, pv: [move.lan] }];
+    }
+  }
+  signal.throwIfAborted();
+  const review = reviewGame(moves, positions, {}, saved.moves.map(move => move.classification));
+  return { positions, fens, review: { ...review, white: saved.white, black: saved.black } };
 }
 export function loadLocalReview(id: string) { return get<SavedReview>(prefix + id); }
 export function saveLocalReview(review: SavedReview) { return set(prefix + review.id, review); }

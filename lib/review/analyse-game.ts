@@ -1,17 +1,22 @@
 import { Chess } from 'chess.js';
 import { get, set } from 'idb-keyval';
-import { analyse } from '../engine/worker';
+import { analyse, createEngine } from '../engine/worker';
 import { reviewGame, type OpeningBook, type Position } from './review-game';
 
 export type Depth = 12 | 16 | 20;
+export const defaultReviewDepth: Depth = 12;
 
-export async function evaluate(fen: string, depth: number, multiPv: number, signal: AbortSignal): Promise<Position> {
+async function evaluatePosition(fen: string, search: ReturnType<typeof createEngine>['search']): Promise<Position> {
   const board = new Chess(fen);
   if (board.isCheckmate()) return { score: { mate: board.turn() === 'w' ? -1 : 1 }, lines: [] };
   if (board.isDraw()) return { score: { cp: 0 }, lines: [] };
-  const { lines } = await analyse(fen, { depth, multiPv, signal });
+  const { lines } = await search(fen);
   if (!lines[0]) throw new Error('Stockfish returned no evaluation. Try analysing again.');
   return { score: lines[0], lines };
+}
+
+export function evaluate(fen: string, depth: number, multiPv: number, signal: AbortSignal) {
+  return evaluatePosition(fen, position => analyse(position, { depth, multiPv, signal }));
 }
 
 export async function buildReview(pgn: string, depth: Depth, signal: AbortSignal, progress: (done: number, total: number) => void) {
@@ -27,10 +32,15 @@ export async function buildReview(pgn: string, depth: Depth, signal: AbortSignal
   if (positions?.length !== fens.length) {
     positions = [];
     progress(0, fens.length);
-    for (const fen of fens) {
-      signal.throwIfAborted();
-      positions.push(await evaluate(fen, depth, 2, signal));
-      progress(positions.length, fens.length);
+    const engine = createEngine(depth, 2, signal);
+    try {
+      for (const fen of fens) {
+        signal.throwIfAborted();
+        positions.push(await evaluatePosition(fen, engine.search));
+        progress(positions.length, fens.length);
+      }
+    } finally {
+      engine.close();
     }
     await set(key, positions).catch(() => undefined);
   }
