@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { collectTactics, tacticPieces, tacticTypes, type Tactic } from '../lib/review/tactics';
 import type { SavedReview } from '../lib/store/history';
 
-const pageSize = 8;
+const pageSize = 6;
 const files = 'abcdefgh';
 
 function MiniBoard({ tactic }: { tactic: Tactic }) {
@@ -60,7 +60,7 @@ export function TacticsCollection({ reviews }: { reviews: SavedReview[] }) {
     {matching.length ? <>
       <ul className="tactics-boards" aria-label="Tactic positions">{matching.slice(start, start + pageSize).map(tactic =>
         <li key={tactic.reviewId + ':' + tactic.ply}>
-          <Link className="tactics-board-link" href={'/review/' + tactic.reviewId + '?ply=' + tactic.ply}>
+          <Link className="tactics-board-link" data-result={tactic.missed ? 'missed' : 'found'} href={'/review/' + tactic.reviewId + '?ply=' + tactic.ply}>
             <MiniBoard tactic={tactic} />
             <span className="tactics-card-meta"><strong>{tactic.type} · {tactic.candidate.san}</strong>
               <small>{tactic.missed ? 'Missed' : 'Found'} · Move {tactic.moveNumber} vs {tactic.opponent}</small>

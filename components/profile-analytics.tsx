@@ -7,6 +7,14 @@ import type { OpeningBook } from '../lib/review/review-game';
 import { TacticsCollection } from './tactics-collection';
 
 const sections = ['Overview', 'Blunders', 'Tactics', 'Conversion', 'Clock', 'Openings'] as const;
+const sectionIcons: Record<typeof sections[number], string> = {
+  Overview: 'M4 20v-5m5 5V9m5 11V4m5 16v-9',
+  Blunders: 'M12 4 3 20h18L12 4Zm0 6v4m0 3h.01',
+  Tactics: 'm13 3-8 10h6l-1 8 9-11h-6l1-7Z',
+  Conversion: 'M6 12l4 4 8-9M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8',
+  Clock: 'M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  Openings: 'M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v13',
+};
 const dateLabel = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const percent = (value: number | null) => value === null ? '—' : value.toFixed(1) + '%';
 const sum = (games: ProfileGame[], field: 'blunders' | 'mistakes' | 'brilliant' | 'great' | 'misses' | 'mates' | 'lowClock') =>
@@ -24,14 +32,16 @@ function Trend({ label, values, percentage = false }: { label: string; values: n
   const format = (value: number) => percentage ? percent(value) : String(Math.round(value));
   const coordinates = values.map((value, index) => [20 + (values.length === 1 ? .5 : index / (values.length - 1)) * 360,
     94 - (max === min ? .5 : (value - min) / (max - min)) * 74]);
+  const trace = coordinates.map(point => point.join(',')).join(' ');
   return <figure className="analytics-trend">
     <svg role="img" aria-label={label + ', oldest to newest. Low ' + format(min) + ', high ' + format(max) + '.'}
       viewBox="0 0 400 112" preserveAspectRatio="none">
       <path d="M20 20H380 M20 57H380 M20 94H380" className="analytics-grid-lines" />
-      <polyline points={coordinates.map(point => point.join(',')).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+      {coordinates.length > 1 && <polygon points={'20,94 ' + trace + ' 380,94'} className="analytics-trend-fill" />}
+      <polyline points={trace} fill="none" stroke="var(--accent)" strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
       {coordinates.map(([x, y], index) => <circle key={index} cx={x} cy={y} r={index === values.length - 1 ? 3.5 : 1.8} fill="var(--accent)" />)}
     </svg>
-    <figcaption><span>{values.length} {values.length === 1 ? 'review' : 'reviews'} · oldest to newest</span><strong>Latest {format(values.at(-1)!)}</strong></figcaption>
+    <figcaption><span>Low {format(min)} · High {format(max)}</span><strong>Latest {format(values.at(-1)!)}</strong></figcaption>
   </figure>;
 }
 
@@ -46,6 +56,7 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
   const [section, setSection] = useState<(typeof sections)[number]>('Overview');
   const [period, setPeriod] = useState('90');
   const [trend, setTrend] = useState<'accuracy' | 'rating'>('accuracy');
+  const [activityDay, setActivityDay] = useState<string>();
   const [book, setBook] = useState<OpeningBook>();
   const needsBook = section === 'Openings' && !book && reviews.some(review => !review.game.opening);
   useEffect(() => {
@@ -65,13 +76,20 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
   const trendValues = games.slice(0, 30).reverse().flatMap(game => game[trend] == null ? [] : [game[trend]]);
   const clockGames = games.filter(game => game.clock.length);
   const results = games.slice(0, 30);
-  const days = Array.from({ length: 56 }, (_, index) => offsetDay(today, index - 55));
+  const activityLength = period === '30' ? 30 : 56;
+  const days = Array.from({ length: activityLength }, (_, index) => offsetDay(today, index + 1 - activityLength));
+  const activeDay = activityDay && days.includes(activityDay) ? activityDay : today;
+  const activeCount = overview.activity.get(activeDay) ?? 0;
+  const activityLabel = (day: string, count: number) => dateLabel.format(new Date(day + 'T00:00:00Z')) + ' · ' +
+    count + (count === 1 ? ' review' : ' reviews');
 
   return <section className="analytics-dashboard" aria-labelledby="analytics-title">
     <header className="panel analytics-head">
-      <div><p className="text-sm text-[var(--muted)]">{all[0]?.player ?? 'Profile'}</p>
-        <h2 id="analytics-title" className="section-title">Game analytics</h2>
-        <p className="mt-1 text-sm text-[var(--muted)]">{games.length} saved {games.length === 1 ? 'review' : 'reviews'} in this period</p></div>
+      <div className="analytics-identity"><span className="analytics-monogram" aria-hidden="true">{(all[0]?.player ?? 'C').slice(0, 2).toUpperCase()}</span>
+        <div><h2 id="analytics-title" className="section-title">Game analytics</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">{all[0]?.player && all[0].player + ' · '}{games.length} saved {games.length === 1 ? 'review' : 'reviews'} in this period</p>
+        </div>
+      </div>
       <label className="flex flex-wrap items-center gap-2 text-sm">Review period
         <select className="control" value={period} onChange={event => setPeriod(event.target.value)}>
           <option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all">All time</option>
@@ -80,7 +98,8 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
     </header>
     <nav aria-label="Analytics sections" className="analytics-sections">
       {sections.map(name => <button key={name} className="control" type="button" aria-current={name === section ? 'page' : undefined}
-        onClick={() => setSection(name)}>{name}</button>)}
+        onClick={() => setSection(name)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+          strokeLinecap="round" strokeLinejoin="round"><path d={sectionIcons[name]} /></svg>{name}</button>)}
     </nav>
     {!games.length ? <div className="panel p-5"><p>No saved reviews in this period.</p>
       <Link className="mt-2 inline-block underline" href="/">Import a game</Link></div> : <>
@@ -90,25 +109,35 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
             <button type="button" className="control" aria-pressed={trend === 'accuracy'} onClick={() => setTrend('accuracy')}>Accuracy</button>
             <button type="button" className="control" aria-pressed={trend === 'rating'} onClick={() => setTrend('rating')}>Rating</button>
           </div></header>
-          <Metrics values={[[ 'Win rate', percent(overview.winRate)], ['Average accuracy', percent(overview.accuracy)], ['Latest recorded rating', rated?.rating ?? '—']]} />
-          <Trend label={trend === 'accuracy' ? 'Accuracy' : 'Recorded rating'} values={trendValues} percentage={trend === 'accuracy'} />
+          <div className="analytics-performance">
+            <Metrics values={[[ 'Win rate', percent(overview.winRate)], ['Average accuracy', percent(overview.accuracy)], ['Latest recorded rating', rated?.rating ?? '—']]} />
+            <Trend label={trend === 'accuracy' ? 'Accuracy' : 'Recorded rating'} values={trendValues} percentage={trend === 'accuracy'} />
+          </div>
         </section>
-        <div className="analytics-columns">
           <section className="panel analytics-card" aria-label="Recent results">
-            <header><h3>Recent results</h3><span>{overview.wins} W · {overview.drawn} D · {overview.losses} L in period</span></header>
+            <header><h3>Recent results</h3><span>{results.length} most recent · {overview.wins} W / {overview.drawn} D / {overview.losses} L in period</span></header>
             <ol className="analytics-results">{results.map(game => <li key={game.id}>
               <Link href={'/review/' + game.id} data-result={game.outcome} aria-label={game.outcome + ' vs ' + game.opponent} title={game.outcome + ' vs ' + game.opponent}>
                 {game.outcome === 'Unfinished' ? '–' : game.outcome[0]}
               </Link>
             </li>)}</ol>
           </section>
+        <div className="analytics-columns">
           <section className="panel analytics-card" aria-label="Review activity">
-            <header><h3>Review activity</h3><span>Last {period === '30' ? '30' : '56'} days · UTC</span></header>
-            <ol className="analytics-activity">{(period === '30' ? days.slice(-30) : days).map(day => {
+            <header><h3>Review activity</h3><span>Last {activityLength} days · UTC</span></header>
+            <ol className="analytics-activity">{days.map(day => {
               const count = overview.activity.get(day) ?? 0;
-              const label = dateLabel.format(new Date(day + 'T00:00:00Z')) + ' · ' + count + (count === 1 ? ' review' : ' reviews');
-              return <li key={day} title={label} data-level={Math.min(count, 3)}><span className="sr-only">{label}</span></li>;
+              const label = activityLabel(day, count);
+              return <li key={day}><button type="button" title={label} aria-label={label} aria-pressed={day === activeDay}
+                data-level={Math.min(count, 3)} onClick={() => setActivityDay(day)} /></li>;
             })}</ol>
+            <p role="status" className="text-sm text-[var(--muted)]">{activityLabel(activeDay, activeCount)}</p>
+          </section>
+          <section className="panel analytics-card analytics-practice" aria-label="Review highlights">
+            <header><h3>Review highlights</h3></header>
+            <Metrics values={[[ 'Brilliant moves', sum(games, 'brilliant')], ['Missed chances', sum(games, 'misses')],
+              ['Advantages converted', overview.converted + ' / ' + overview.advantaged]]} />
+            <button type="button" className="control justify-self-start" onClick={() => setSection('Tactics')}>Open Tactics Collection →</button>
           </section>
         </div>
       </>}
