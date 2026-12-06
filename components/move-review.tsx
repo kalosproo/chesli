@@ -75,9 +75,11 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
     : undefined;
   const lastMove = previewMove ?? (!current && !retry && !solution ? row?.move : undefined);
   const [light, dark] = boardThemes[preferences.theme];
-  const resultLabel = ply === last && !current && !preview && !retry
-    ? ({ '1-0': 'White wins', '0-1': 'Black wins', '1/2-1/2': 'Draw' }[game.result] ?? (position.isCheckmate() ? 'Checkmate' : undefined))
-    : undefined;
+  const showResult = ply === last && !current && !preview && !retry;
+  const checkmate = showResult && position.isCheckmate();
+  const matedKing = checkmate ? position.board().flat().find(piece => piece?.type === 'k' && piece.color === position.turn())?.square : undefined;
+  const resultLabel = checkmate ? 'Checkmate · ' + (position.turn() === 'b' ? 'White wins' : 'Black wins') :
+    showResult ? { '1-0': 'White wins', '0-1': 'Black wins', '1/2-1/2': 'Draw' }[game.result] : undefined;
   const rootIndex = Math.max(0, ply - 1);
   const initialLines = data.positions[rootIndex].lines;
   const line = initialLines[0];
@@ -190,7 +192,8 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
       </div>
       <div className={'board-frame min-w-0 relative' + (preferences.magnify ? ' board-magnify' : '')}>
         {showcase > 0 && preferences.showcase && !reducedMotion && <span key={showcase} className="board-theme-sweep" aria-hidden="true" />}
-        {resultLabel && <span role="status" className={'board-result' + (preferences.result ? ' board-result-motion' : '')}>{resultLabel}</span>}
+        {resultLabel && <span role="status" className={'board-result' + (checkmate ? ' board-result-mate' : '') +
+          (preferences.result ? ' board-result-motion' : '')}>{resultLabel}</span>}
         <Chessboard options={{
           position: fen, pieces, boardOrientation: flipped ? 'black' : 'white', showAnimations: !reducedMotion, animationDurationInMs: 185,
           allowDragging: !preview,
@@ -211,12 +214,14 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
           onSquareClick: ({ square, piece }) => chooseSquare(square, Boolean(piece)),
           squareRenderer: ({ square, piece, children }) => <div className="relative h-full w-full [&>[aria-roledescription=draggable]]:h-full"
             data-selected={selection === square || undefined}
-            style={{ boxShadow: preferences.lastMove && (lastMove?.from === square || lastMove?.to === square) ? 'inset 0 0 0 100px #efb64f60' : undefined,
+            data-checkmated={matedKing === square || undefined}
+            style={{ boxShadow: matedKing !== square && preferences.lastMove && (lastMove?.from === square || lastMove?.to === square) ? 'inset 0 0 0 100px #efb64f60' : undefined,
               outline: selection === square || (hint && arrow?.slice(0, 2) === square) ? '2px solid currentColor' : undefined, outlineOffset: -2 }}>
             {children}
             {legal?.has(square as Square) && <span aria-hidden="true" data-legal={legal.get(square as Square) ? 'capture' : 'quiet'}
               className={legal.get(square as Square) ? 'board-legal-ring' : 'board-legal-dot'} />}
-            <button type="button" aria-label={square + (piece ? ' ' + piece.pieceType : '') + (legal?.has(square as Square) ? legal.get(square as Square) ? ', legal capture' : ', legal move' : '')}
+            <button type="button" aria-label={square + (piece ? ' ' + piece.pieceType : '') + (matedKing === square ? ', checkmated' : '') +
+              (legal?.has(square as Square) ? legal.get(square as Square) ? ', legal capture' : ', legal move' : '')}
               className="pointer-events-none absolute inset-0 focus-visible:z-10"
               onClick={event => { event.stopPropagation(); chooseSquare(square, Boolean(piece)); }} />
             {!preview && !retry && !current && row?.move.to === square && <span ref={badge} aria-label={row.classification}
