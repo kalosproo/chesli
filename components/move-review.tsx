@@ -4,7 +4,7 @@ import { Chess, type Square } from 'chess.js';
 import { animate } from 'animejs';
 import { Chessboard } from 'react-chessboard';
 import { coach, sanLine } from '../lib/coach/coach';
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { evaluate } from '../lib/review/analyse-game';
 import { expectedPoints, type Score } from '../lib/review/math';
 import { acceptsRetry, canRetry } from '../lib/review/retry';
@@ -36,10 +36,11 @@ const pieces = Object.fromEntries(['w', 'b'].flatMap(color =>
     </span>];
   })));
 
-export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice, boardPreferences }: {
+export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice, boardPreferences, boardRef }: {
   data: Analysis; ply: number; setPly: (ply: number) => void; side: 'w' | 'b'; summary: () => void;
   game: ImportedGame; depth: number; practice?: (solved: boolean) => void;
   boardPreferences: ReturnType<typeof useBoardPreferences>;
+  boardRef: Ref<HTMLDivElement>;
 }) {
   const [flipped, setFlipped] = useState(side === 'b');
   const [arrows, setArrows] = useState(true);
@@ -174,7 +175,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
     const target = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: last }[event.key];
     if (target !== undefined) { event.preventDefault(); jump(target); }
   }} tabIndex={0} aria-label="Move review" className="review-enter analysis-desk">
-    <div className="desk-board-column">
+    <div className="desk-board-column" ref={boardRef} tabIndex={-1} role="region" aria-label="Review board">
     <div className="desk-players">
       {playerOrder.map(color => <div className="desk-player" key={color}>
         <span className={'desk-player-piece ' + color} aria-label={color === 'white' ? 'White' : 'Black'} />

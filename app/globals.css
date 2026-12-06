@@ -75,6 +75,7 @@ body {
 .analysis-fill { fill: var(--accent); opacity: .12; }
 .analysis-trace { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .analysis-point { position: absolute; width: .55rem; height: .55rem; transform: translate(-50%, -50%); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 .2rem rgb(233 197 137 / .22); }
+.analysis-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 [aria-label="Move navigation"] .control { padding-inline: .35rem; }
 @media (prefers-reduced-motion: no-preference) {
   .control, .primary, .source-tabs button { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }

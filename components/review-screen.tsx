@@ -27,6 +27,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const [ply, setPly] = useState<number | null>(null);
   const [practice, setPractice] = useState<{ plies: number[]; index: number; solved: number }>();
   const controller = useRef<AbortController | null>(null);
+  const board = useRef<HTMLDivElement>(null);
   const account = useAccount();
   const uid = account.user?.uid;
   const boardPreferences = useBoardPreferences(uid);
@@ -108,6 +109,11 @@ export function ReviewScreen({ id }: { id: string }) {
 
   const practicePlies = draft && data ? data.review.moves
     .filter(row => row.move.color === draft.side && canRetry(row.classification)).map(row => row.ply) : [];
+  function openPosition(value: number) {
+    setPractice(undefined);
+    setPly(value);
+    requestAnimationFrame(() => board.current?.focus());
+  }
 
   return <main className={ply === null ? 'mx-auto max-w-6xl px-4 py-8' : 'mx-auto max-w-[80rem] px-4 py-5 sm:px-6'}>
     <nav className="flex flex-wrap items-center gap-3" aria-label="Primary">
@@ -128,19 +134,20 @@ export function ReviewScreen({ id }: { id: string }) {
         {busy ? <button className="control" onClick={() => controller.current?.abort()}>Cancel</button> :
           <button className={data ? 'control' : 'primary'} onClick={() => start()}>{data ? 'Analyse again' : 'Analyse game'}</button>}
       </div>}
-      {busy && <AnalysisChart {...progress} status={progress.total ?
+      {busy ? <AnalysisChart {...progress} status={progress.total ?
         (progress.scores.length === progress.total ? 'Preparing review…' : 'Analysing game…') :
-        (savedForOpen && !data ? 'Opening saved review…' : 'Loading Stockfish…')} />}
+        (savedForOpen && !data ? 'Opening saved review…' : 'Loading Stockfish…')} /> :
+        data && ply === null && <AnalysisChart data={data} jump={openPosition} />}
       {error && <p role="alert">{error}</p>}
       {(saveError || account.error) && <p role="alert">{saveError || account.error}</p>}
       {data && !busy && ply === null && uid && <button className="control mb-4" onClick={() => persist(data, draft, analysedDepth)}>Save review</button>}
       {practice && <p role="status" className="mb-3">Solved {practice.solved} of {practice.plies.length}</p>}
-      {data && (ply === null ? <Summary data={data} game={draft.game} jump={value => { setPractice(undefined); setPly(value); }}
+      {data && (ply === null ? <Summary data={data} game={draft.game} jump={openPosition}
         practice={practicePlies.length ? () => {
           setPractice({ plies: practicePlies, index: 0, solved: 0 });
           setPly(practicePlies[0]);
         } : undefined} /> :
-        <MoveReview key={practice ? 'practice-' + ply : 'review'} data={data} game={draft.game} ply={ply} depth={analysedDepth} boardPreferences={boardPreferences}
+        <MoveReview key={practice ? 'practice-' + ply : 'review'} data={data} game={draft.game} ply={ply} depth={analysedDepth} boardPreferences={boardPreferences} boardRef={board}
           setPly={value => { setPractice(undefined); setPly(value); }} side={draft.side} summary={() => { setPractice(undefined); setPly(null); }}
           practice={practice ? solved => {
             const index = practice.index + 1;
