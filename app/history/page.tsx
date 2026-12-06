@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { useAccount } from '../../components/use-account';
+import { ProfileAnalytics } from '../../components/profile-analytics';
 import { ProfilePractice } from '../../components/profile-practice';
 import { deleteCloudReview, listCloudReviews, solveCloudPuzzle } from '../../lib/store/cloud';
 import { deleteLocalReview, historyStats, listLocalReviews, mySummary, solveLocalPuzzle, type SavedReview } from '../../lib/store/history';
@@ -13,7 +14,9 @@ export default function History() {
 
 function Profile() {
   const account = useAccount();
-  const practice = useSearchParams().get('tab') === 'practice';
+  const tab = useSearchParams().get('tab');
+  const practice = tab === 'practice';
+  const analytics = tab === 'analytics';
   const [library, setLibrary] = useState<{ uid: string | undefined; items: SavedReview[]; cloudIds: Set<string> }>();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<string>();
@@ -62,7 +65,7 @@ function Profile() {
   }
   const stats = historyStats(reviews ?? []);
   const average = (value: number | null, suffix = '') => value === null ? '—' : value.toFixed(1) + suffix;
-  return <main className="mx-auto max-w-4xl px-4 py-8">
+  return <main className={'mx-auto px-4 py-8 ' + (analytics ? 'max-w-6xl' : 'max-w-4xl')}>
     <h1 className="review-title my-5">Profile</h1>
     {account.user ? (
       <section aria-label="Signed-in account" className="panel mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
@@ -80,10 +83,12 @@ function Profile() {
     )}
     {(error || account.error) && <p role="alert">{error || account.error}</p>}
     <nav aria-label="Profile sections" className="mb-5 flex flex-wrap gap-2">
-      <Link href="/history" aria-current={!practice ? 'page' : undefined} className="control inline-flex items-center">Review history</Link>
+      <Link href="/history" aria-current={!practice && !analytics ? 'page' : undefined} className="control inline-flex items-center">Review history</Link>
+      <Link href="/history?tab=analytics" aria-current={analytics ? 'page' : undefined} className="control inline-flex items-center">Analytics</Link>
       <Link href="/history?tab=practice" aria-current={practice ? 'page' : undefined} className="control inline-flex items-center">Practice</Link>
     </nav>
-    {practice ? reviews ? <ProfilePractice key={uid ?? 'guest'} reviews={reviews} uid={uid} save={saveSolution} /> : <p role="status">Loading puzzles…</p> : <>
+    {analytics ? reviews ? <ProfileAnalytics key={uid ?? 'guest'} reviews={reviews} /> : <p role="status">Loading analytics…</p> :
+      practice ? reviews ? <ProfilePractice key={uid ?? 'guest'} reviews={reviews} uid={uid} save={saveSolution} /> : <p role="status">Loading puzzles…</p> : <>
     <h2 className="section-title mb-4 mt-8">Review history</h2>
     {reviews === undefined ? <p>Loading reviews…</p> : !reviews.length ?
       <div className="panel p-6"><p className="mb-4 text-[var(--muted)]">No reviews yet.</p><Link className="primary inline-flex items-center" href="/">Import a game</Link></div> : <>
