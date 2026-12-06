@@ -4,6 +4,7 @@ import { offsetDay, utcDay } from '../lib/review/daily';
 import { profileGame, summarizeProfile, type ProfileGame } from '../lib/review/profile-analytics';
 import type { SavedReview } from '../lib/store/history';
 import type { OpeningBook } from '../lib/review/review-game';
+import { TacticsCollection } from './tactics-collection';
 
 const sections = ['Overview', 'Blunders', 'Tactics', 'Conversion', 'Clock', 'Openings'] as const;
 const dateLabel = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -117,12 +118,12 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
         <Trend label="Blunders per review" values={games.slice(0, 30).reverse().map(game => game.blunders)} />
         <ReviewList games={games.filter(game => game.blunders + game.mistakes > 0)} detail={game => game.blunders + ' blunders · ' + game.mistakes + ' mistakes'} />
       </section>}
-      {section === 'Tactics' && <section className="panel analytics-card" aria-label="Tactical signals">
+      {section === 'Tactics' && <><section className="panel analytics-card" aria-label="Tactical signals">
         <header><h3>Tactical signals</h3><span>From your grades and played checkmates</span></header>
         <Metrics values={[[ 'Brilliant moves', sum(games, 'brilliant')], ['Great moves', sum(games, 'great')], ['Missed chances', sum(games, 'misses')], ['Checkmates played', sum(games, 'mates')]]} />
         <ReviewList games={games.filter(game => game.brilliant + game.great + game.misses + game.mates > 0)}
           detail={game => game.brilliant + ' brilliant · ' + game.great + ' great · ' + game.misses + ' missed · ' + game.mates + ' mates'} />
-      </section>}
+      </section><TacticsCollection reviews={reviews.filter(review => review.savedAt >= cutoff)} /></>}
       {section === 'Conversion' && <section className="panel analytics-card" aria-label="Advantage conversion">
         <header><h3>Turning advantages into wins</h3></header>
         <p className="text-sm text-[var(--muted)]">Completed games where a saved evaluation reached 80% expected score for your side.</p>

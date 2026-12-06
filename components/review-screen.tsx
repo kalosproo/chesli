@@ -15,7 +15,7 @@ import { loadCloudReview, saveCloudReview } from '../lib/store/cloud';
 import { compactReview, loadLocalReview, restoreReview, saveLocalReview, type ReviewDraft, type SavedReview } from '../lib/store/history';
 
 type Draft = ReviewDraft & { game: ImportedGame };
-export function ReviewScreen({ id }: { id: string }) {
+export function ReviewScreen({ id, initialPly }: { id: string; initialPly?: number }) {
   const [draft, setDraft] = useState<Draft | null>();
   const [data, setData] = useState<Analysis>();
   const [depth, setDepth] = useState<Depth>(defaultReviewDepth);
@@ -94,6 +94,10 @@ export function ReviewScreen({ id }: { id: string }) {
           setProgress(previous => ({ scores: score ? [...previous.scores, score] : [], total })));
       setData(result);
       setAnalysedDepth(usingDepth);
+      if (initialPly !== undefined && initialPly <= result.review.moves.length && !data) {
+        setPly(initialPly);
+        requestAnimationFrame(() => board.current?.focus());
+      }
       if (!saved) void persist(result, source, usingDepth);
     } catch (problem) {
       if (!run.signal.aborted) setError(problem instanceof Error ? problem.message : 'Could not analyse this game.');
