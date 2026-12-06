@@ -15,7 +15,7 @@ import { ReviewChart } from './review-chart';
 import { ReviewInsights, ReviewReport } from './review-stats';
 import { EngineLines, type LinePreview } from './engine-lines';
 import { explainLine } from '../lib/review/engine-lines';
-import { BoardPreferences, boardThemes, useBoardPreferences } from './board-preferences';
+import { BoardPreferences, boardThemes, type useBoardPreferences } from './board-preferences';
 import type { ImportedGame } from '../lib/import/pgn';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
@@ -36,14 +36,14 @@ const pieces = Object.fromEntries(['w', 'b'].flatMap(color =>
     </span>];
   })));
 
-export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice }: {
+export function MoveReview({ data, game, ply, setPly, side, summary, depth, practice, boardPreferences }: {
   data: Analysis; ply: number; setPly: (ply: number) => void; side: 'w' | 'b'; summary: () => void;
   game: ImportedGame; depth: number; practice?: (solved: boolean) => void;
+  boardPreferences: ReturnType<typeof useBoardPreferences>;
 }) {
   const [flipped, setFlipped] = useState(side === 'b');
   const [arrows, setArrows] = useState(true);
   const [selection, setSelection] = useState<string>();
-  const boardPreferences = useBoardPreferences();
   const { preferences } = boardPreferences;
   const [showcase, setShowcase] = useState(0);
   const [promotion, setPromotion] = useState('q');
@@ -260,7 +260,7 @@ export function MoveReview({ data, game, ply, setPly, side, summary, depth, prac
             </svg>
           </summary>
           <div className="desk-settings-panel">
-            <BoardPreferences preferences={preferences} update={next => {
+            <BoardPreferences {...boardPreferences} update={next => {
               if (next.theme !== preferences.theme) setShowcase(value => value + 1);
               boardPreferences.update(next);
             }} />

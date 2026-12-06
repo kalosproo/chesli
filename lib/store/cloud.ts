@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore/lite';
+import { collection, deleteDoc, doc, getDoc, getDocs, runTransaction, setDoc } from 'firebase/firestore/lite';
 import { firebase } from '../firebase';
 import type { SavedReview } from './history';
 
@@ -17,6 +17,28 @@ export async function loadImportDefaults(uid: string): Promise<ImportDefaults> {
 }
 export function saveImportDefaults(uid: string, defaults: ImportDefaults) {
   return setDoc(importSettings(uid), defaults);
+}
+
+function boardSettings(uid: string) {
+  const services = firebase();
+  if (!services) throw new Error('Firebase is unavailable.');
+  return doc(services.db, 'users', uid, 'settings', 'board');
+}
+
+export async function loadBoardSettings(uid: string, initial?: Record<string, string | boolean>) {
+  const ref = boardSettings(uid);
+  const data = (await getDoc(ref)).data();
+  if (data || !initial) return data;
+  return runTransaction(ref.firestore, async transaction => {
+    const current = (await transaction.get(ref)).data();
+    if (current) return current;
+    transaction.set(ref, initial);
+    return initial;
+  });
+}
+
+export function saveBoardSettings(uid: string, settings: Record<string, string | boolean>) {
+  return setDoc(boardSettings(uid), settings, { merge: true });
 }
 
 function reviews(uid: string) {

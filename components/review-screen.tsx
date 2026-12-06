@@ -6,6 +6,7 @@ import { buildReview, type Depth } from '../lib/review/analyse-game';
 import type { ImportedGame } from '../lib/import/pgn';
 import { Summary, type Analysis } from './review-summary';
 import { MoveReview } from './move-review';
+import { useBoardPreferences } from './board-preferences';
 import { canRetry } from '../lib/review/retry';
 import { useAccount } from './use-account';
 import { loadCloudReview, saveCloudReview } from '../lib/store/cloud';
@@ -26,6 +27,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const controller = useRef<AbortController | null>(null);
   const account = useAccount();
   const uid = account.user?.uid;
+  const boardPreferences = useBoardPreferences(uid);
   const accountReady = account.user !== undefined;
   const [saveError, setSaveError] = useState('');
 
@@ -144,7 +146,7 @@ export function ReviewScreen({ id }: { id: string }) {
           setPractice({ plies: practicePlies, index: 0, solved: 0 });
           setPly(practicePlies[0]);
         } : undefined} /> :
-        <MoveReview key={practice ? 'practice-' + ply : 'review'} data={data} game={draft.game} ply={ply} depth={analysedDepth}
+        <MoveReview key={practice ? 'practice-' + ply : 'review'} data={data} game={draft.game} ply={ply} depth={analysedDepth} boardPreferences={boardPreferences}
           setPly={value => { setPractice(undefined); setPly(value); }} side={draft.side} summary={() => { setPractice(undefined); setPly(null); }}
           practice={practice ? solved => {
             const index = practice.index + 1;

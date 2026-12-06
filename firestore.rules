@@ -13,6 +13,21 @@ service cloud.firestore {
         && request.resource.data.lichess is string
         && request.resource.data.lichess.matches('^([A-Za-z0-9_-]{2,30})?$');
     }
+    match /users/{uid}/settings/board {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['theme', 'coordinates', 'lastMove', 'legalMoves', 'magnify', 'showcase', 'result'])
+        && request.resource.data.get('theme', 'Slate') in ['Slate', 'Classic', 'Walnut']
+        && request.resource.data.get('coordinates', true) is bool
+        && request.resource.data.get('lastMove', true) is bool
+        && request.resource.data.get('legalMoves', true) is bool
+        && request.resource.data.get('magnify', true) is bool
+        && request.resource.data.get('showcase', true) is bool
+        && request.resource.data.get('result', true) is bool;
+    }
     match /users/{uid}/reviews/{reviewId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
