@@ -28,6 +28,16 @@ service cloud.firestore {
         && request.resource.data.get('showcase', true) is bool
         && request.resource.data.get('result', true) is bool;
     }
+    match /users/{uid}/dailyPuzzles/{day} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && day.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && request.resource.data.keys().hasOnly(['solved'])
+        && request.resource.data.solved == true;
+    }
     match /users/{uid}/reviews/{reviewId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }

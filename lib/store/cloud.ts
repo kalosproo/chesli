@@ -41,6 +41,20 @@ export function saveBoardSettings(uid: string, settings: Record<string, string |
   return setDoc(boardSettings(uid), settings, { merge: true });
 }
 
+function dailyPuzzles(uid: string) {
+  const services = firebase();
+  if (!services) throw new Error('Firebase is unavailable.');
+  return collection(services.db, 'users', uid, 'dailyPuzzles');
+}
+
+export async function loadDailySolves(uid: string) {
+  return (await getDocs(dailyPuzzles(uid))).docs.map(snapshot => snapshot.id);
+}
+
+export function saveDailySolve(uid: string, day: string) {
+  return setDoc(doc(dailyPuzzles(uid), day), { solved: true });
+}
+
 function reviews(uid: string) {
   const services = firebase();
   if (!services) throw new Error('Firebase is unavailable.');

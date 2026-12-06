@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { canRetry } from '../lib/review/retry';
 import { restoreReview, type SavedReview } from '../lib/store/history';
 import { useBoardPreferences } from './board-preferences';
+import { DailyPuzzle } from './daily-puzzle';
 import { MoveGradeBadge } from './move-grade-badge';
 import { MoveReview } from './move-review';
 import type { Analysis } from './review-summary';
@@ -89,6 +90,7 @@ export function ProfilePractice({ reviews, uid, save }: { reviews: SavedReview[]
   </section>;
 
   return <section aria-labelledby="practice-title" className="grid gap-4">
+    <DailyPuzzle key={uid ?? 'guest'} uid={uid} />
     <header className="panel review-priorities">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h2 id="practice-title" className="section-title">Practice your mistakes</h2>
