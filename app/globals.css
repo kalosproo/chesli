@@ -67,8 +67,14 @@ body {
 
 
 .review-scrubber { width: 100%; min-width: 0; min-height: 32px; accent-color: var(--accent); cursor: pointer; }
-.analysis-track { height: 7px; overflow: hidden; border-radius: 1rem; background: var(--field); }
-.analysis-track span { display: block; height: 100%; transform-origin: left; border-radius: inherit; background: linear-gradient(90deg, #a98a54, var(--accent)); }
+.analysis-plot { position: relative; height: clamp(8rem, 24vw, 14rem); overflow: hidden; border: 1px solid var(--line); border-radius: .65rem; background: var(--field); }
+.analysis-grid, .analysis-midline, .analysis-cursor, .analysis-trace { fill: none; vector-effect: non-scaling-stroke; }
+.analysis-grid { stroke: var(--line); }
+.analysis-midline { stroke: var(--muted); stroke-dasharray: 4 5; opacity: .55; }
+.analysis-cursor { stroke: var(--accent); opacity: .35; }
+.analysis-fill { fill: var(--accent); opacity: .12; }
+.analysis-trace { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.analysis-point { position: absolute; width: .55rem; height: .55rem; transform: translate(-50%, -50%); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 .2rem rgb(233 197 137 / .22); }
 [aria-label="Move navigation"] .control { padding-inline: .35rem; }
 @media (prefers-reduced-motion: no-preference) {
   .control, .primary, .source-tabs button { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }
@@ -76,7 +82,6 @@ body {
   .landing-grid > section:first-child, .review-enter { animation: review-enter 360ms cubic-bezier(.2,.7,.2,1) both; }
   .import-panel { animation: review-enter 390ms 65ms cubic-bezier(.2,.7,.2,1) both; }
   .move-enter { animation: move-enter 210ms ease-out both; }
-  .analysis-track span { transition: transform 350ms cubic-bezier(.2,.7,.2,1); }
 }
 @keyframes review-enter {
   from { opacity: 0; transform: translateY(9px); }

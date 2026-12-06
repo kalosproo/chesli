@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { buildReview, defaultReviewDepth, type Depth } from '../lib/review/analyse-game';
 import type { ImportedGame } from '../lib/import/pgn';
 import { Summary, type Analysis } from './review-summary';
+import { AnalysisChart } from './review-chart';
+import type { Score } from '../lib/review/math';
 import { MoveReview } from './move-review';
 import { useBoardPreferences } from './board-preferences';
 import { canRetry } from '../lib/review/retry';
@@ -21,7 +23,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const [savedForOpen, setSavedForOpen] = useState<SavedReview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [progress, setProgress] = useState<{ scores: Score[]; total: number }>({ scores: [], total: 0 });
   const [ply, setPly] = useState<number | null>(null);
   const [practice, setPractice] = useState<{ plies: number[]; index: number; solved: number }>();
   const controller = useRef<AbortController | null>(null);
@@ -75,11 +77,12 @@ export function ReviewScreen({ id }: { id: string }) {
     controller.current = run;
     setBusy(true);
     setError('');
-    setProgress({ done: 0, total: 0 });
+    setProgress({ scores: [], total: 0 });
     setPly(null);
     try {
       const result = (saved && await restoreReview(saved, run.signal)) ??
-        await buildReview(source.game.pgn, usingDepth, run.signal, (done, total) => setProgress({ done, total }));
+        await buildReview(source.game.pgn, usingDepth, run.signal, (total, score) =>
+          setProgress(previous => ({ scores: score ? [...previous.scores, score] : [], total })));
       setData(result);
       setAnalysedDepth(usingDepth);
       if (!saved) void persist(result, source, usingDepth);
@@ -125,18 +128,9 @@ export function ReviewScreen({ id }: { id: string }) {
         {busy ? <button className="control" onClick={() => controller.current?.abort()}>Cancel</button> :
           <button className={data ? 'control' : 'primary'} onClick={() => start()}>{data ? 'Analyse again' : 'Analyse game'}</button>}
       </div>}
-      {busy && <div className="panel review-enter grid gap-3 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span role="status">{progress.total && progress.done === progress.total ? 'Preparing review…' : progress.total ?
-            'Analysing position ' + (progress.done + 1) + ' of ' + progress.total : savedForOpen && !data ? 'Opening saved review…' : 'Loading Stockfish…'}</span>
-          <span className="font-semibold tabular-nums text-[var(--accent)]">{progress.total ? Math.floor(progress.done / progress.total * 100) : 0}%</span>
-        </div>
-        <div role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100}
-          aria-valuenow={progress.total ? Math.floor(progress.done / progress.total * 100) : undefined}
-          className="analysis-track">
-          <span style={{ transform: 'scaleX(' + (progress.total ? progress.done / progress.total : 0) + ')' }} />
-        </div>
-      </div>}
+      {busy && <AnalysisChart {...progress} status={progress.total ?
+        (progress.scores.length === progress.total ? 'Preparing review…' : 'Analysing game…') :
+        (savedForOpen && !data ? 'Opening saved review…' : 'Loading Stockfish…')} />}
       {error && <p role="alert">{error}</p>}
       {(saveError || account.error) && <p role="alert">{saveError || account.error}</p>}
       {data && !busy && ply === null && uid && <button className="control mb-4" onClick={() => persist(data, draft, analysedDepth)}>Save review</button>}

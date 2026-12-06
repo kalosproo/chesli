@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import { get, set } from 'idb-keyval';
 import { analyse, createEngine } from '../engine/worker';
 import { reviewGame, type OpeningBook, type Position } from './review-game';
+import type { Score } from './math';
 
 export type Depth = 12 | 16 | 20;
 export const defaultReviewDepth: Depth = 12;
@@ -19,7 +20,7 @@ export function evaluate(fen: string, depth: number, multiPv: number, signal: Ab
   return evaluatePosition(fen, position => analyse(position, { depth, multiPv, signal }));
 }
 
-export async function buildReview(pgn: string, depth: Depth, signal: AbortSignal, progress: (done: number, total: number) => void) {
+export async function buildReview(pgn: string, depth: Depth, signal: AbortSignal, progress: (total: number, score?: Score) => void) {
   const board = new Chess();
   board.loadPgn(pgn);
   const moves = board.history({ verbose: true });
@@ -31,13 +32,14 @@ export async function buildReview(pgn: string, depth: Depth, signal: AbortSignal
   const fens = [moves[0]?.before ?? board.fen(), ...moves.map(move => move.after)];
   if (positions?.length !== fens.length) {
     positions = [];
-    progress(0, fens.length);
+    progress(fens.length);
     const engine = createEngine(depth, 2, signal);
     try {
       for (const fen of fens) {
         signal.throwIfAborted();
-        positions.push(await evaluatePosition(fen, engine.search));
-        progress(positions.length, fens.length);
+        const position = await evaluatePosition(fen, engine.search);
+        positions.push(position);
+        progress(fens.length, position.score);
       }
     } finally {
       engine.close();
