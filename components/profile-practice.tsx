@@ -1,4 +1,6 @@
 import { Chess } from 'chess.js';
+import { GameSpeedFilter } from './game-speed-filter';
+import { gameSpeed, type GameSpeed } from '../lib/import/game-speed';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { canRetry } from '../lib/review/retry';
 import { restoreReview, type SavedReview } from '../lib/store/history';
@@ -74,10 +76,12 @@ function PuzzleBoard({ puzzle, uid, save, finish }: {
 
 export function ProfilePractice({ reviews, uid, save }: { reviews: SavedReview[]; uid?: string; save: Save }) {
   const [filter, setFilter] = useState<'unsolved' | 'solved' | 'all'>('unsolved');
+  const [mode, setMode] = useState<GameSpeed | ''>('');
   const [active, setActive] = useState<Puzzle>();
   const puzzles = useMemo(() => buildPuzzles(reviews), [reviews]);
   const solved = puzzles.filter(puzzle => puzzle.solved).length;
-  const visible = puzzles.filter(puzzle => filter === 'all' || puzzle.solved === (filter === 'solved'));
+  const visible = puzzles.filter(puzzle => (!mode || gameSpeed(puzzle.review.game) === mode) &&
+    (filter === 'all' || puzzle.solved === (filter === 'solved')));
   const opponent = (review: SavedReview) => (review.side === 'w' ? review.game.black : review.game.white).name;
 
   if (active) return <section aria-labelledby="practice-board-title">
@@ -99,19 +103,20 @@ export function ProfilePractice({ reviews, uid, save }: { reviews: SavedReview[]
       </div>
       {puzzles.length > 0 && <progress className="h-2 w-full accent-[var(--accent)]" aria-label="Puzzles solved" value={solved} max={puzzles.length} />}
     </header>
-    {puzzles.length > 0 && <div className="review-filters max-w-sm" role="group" aria-label="Puzzle status">
+    {puzzles.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2"><div className="review-filters max-w-sm" role="group" aria-label="Puzzle status">
       {([['unsolved', 'Unsolved'], ['solved', 'Solved'], ['all', 'All puzzles']] as const).map(([key, label]) =>
         <button key={key} type="button" className="control" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
-    </div>}
-    {visible.length > 0 ? <ul className="panel divide-y divide-[var(--line)] px-4" aria-label="Practice puzzles">
+    </div><GameSpeedFilter value={mode} change={setMode} /></div>}
+    {visible.length > 0 ? <ul key={mode + ':' + filter} tabIndex={0} className="panel profile-scroll-list divide-y divide-[var(--line)] px-4" aria-label="Practice puzzles">
       {visible.map(puzzle => <li key={puzzle.review.id + ':' + puzzle.ply} className="py-2">
         <button type="button" className="review-priority" onClick={() => setActive(puzzle)}>
           <MoveGradeBadge grade={puzzle.grade} /><span><strong>vs {opponent(puzzle.review)}</strong>
-            <small>Move {puzzle.turn} · {puzzle.grade}</small></span>
+            <small>{gameSpeed(puzzle.review.game)} · Move {puzzle.turn} · {puzzle.grade}</small></span>
           <span className="review-priority-impact">{puzzle.solved ? 'Replay' : 'Solve'} <span aria-hidden="true">→</span></span>
         </button>
       </li>)}
     </ul> : <p className="panel p-5 text-sm text-[var(--muted)]">{!puzzles.length ? 'Save a game with a mistake, blunder, or missed chance to start practising.' :
-      filter === 'solved' ? 'Your solved puzzles will appear here.' : 'You’ve solved every puzzle in your queue.'}</p>}
+      mode ? 'No puzzles match this game mode and status.' :
+        filter === 'solved' ? 'Your solved puzzles will appear here.' : 'You’ve solved every puzzle in your queue.'}</p>}
   </section>;
 }

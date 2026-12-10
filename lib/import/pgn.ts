@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 export type ImportedGame = {
   white: { name: string; rating?: number }; black: { name: string; rating?: number };
   result: string; timeControl: string; date: string; opening: string; pgn: string;
+  speed?: string;
 };
 function player(name: string | undefined, rating: string | undefined) {
   const number = Number(rating);

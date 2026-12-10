@@ -1,7 +1,7 @@
 import { parsePgn, type ImportedGame } from './pgn';
-type ChessComGame = { pgn: string; end_time: number; time_control: string;
+type ChessComGame = { pgn: string; end_time: number; time_control: string; time_class?: string;
   white: { username: string; rating: number }; black: { username: string; rating: number } };
-type LichessGame = { pgn: string; createdAt: number; opening?: { name: string };
+type LichessGame = { pgn: string; createdAt: number; opening?: { name: string }; speed?: string;
   clock?: { initial: number; increment: number };
   players: Record<'white' | 'black', { user?: { name: string }; rating?: number }> };
 type Provider = 'chesscom' | 'lichess';
@@ -12,6 +12,7 @@ const isoDate = (milliseconds: number) => new Date(milliseconds).toISOString().s
 export function chesscomGame(game: ChessComGame): ImportedGame {
   return {
     ...parsePgn(game.pgn)[0], date: isoDate(game.end_time * 1000), timeControl: game.time_control,
+    speed: game.time_class,
     white: { name: game.white.username, rating: game.white.rating },
     black: { name: game.black.username, rating: game.black.rating },
   };
@@ -26,6 +27,7 @@ export function lichessGames(ndjson: string): ImportedGame[] {
       ...parsePgn(game.pgn)[0], white: player('white'), black: player('black'),
       date: isoDate(game.createdAt), opening: game.opening?.name ?? '',
       timeControl: game.clock ? game.clock.initial + '+' + game.clock.increment : '',
+      speed: game.speed,
     };
   });
 }

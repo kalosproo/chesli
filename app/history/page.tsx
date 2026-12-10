@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { useAccount } from '../../components/use-account';
+import { GameSpeedFilter } from '../../components/game-speed-filter';
+import { gameSpeed, type GameSpeed } from '../../lib/import/game-speed';
 import { ProfileAnalytics } from '../../components/profile-analytics';
 import { ProfilePractice } from '../../components/profile-practice';
 import { deleteCloudReview, listCloudReviews, solveCloudPuzzle } from '../../lib/store/cloud';
@@ -21,6 +23,7 @@ function Profile() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<string>();
   const [deleting, setDeleting] = useState(false);
+  const [mode, setMode] = useState<GameSpeed | ''>('');
   const uid = account.user?.uid;
   const reviews = account.user !== undefined && library?.uid === uid ? library?.items : undefined;
   const accountName = account.user?.displayName?.trim();
@@ -64,6 +67,7 @@ function Profile() {
       { ...review, solvedPuzzles: { ...review.solvedPuzzles, [ply]: true } } : review) } : current);
   }
   const stats = historyStats(reviews ?? []);
+  const visibleReviews = reviews?.filter(review => !mode || gameSpeed(review.game) === mode) ?? [];
   const average = (value: number | null, suffix = '') => value === null ? '—' : value.toFixed(1) + suffix;
   return <main className={'mx-auto px-4 py-8 ' + (analytics ? 'max-w-6xl' : 'max-w-4xl')}>
     <h1 className="review-title my-5">Profile</h1>
@@ -107,18 +111,22 @@ function Profile() {
           <h2 className="font-semibold">Most played openings</h2>
           <ul>{stats.openings.map(opening => <li key={opening.name}>{opening.name} · {opening.games} games · {opening.finished ? average(opening.wins / opening.finished * 100, '% wins') : 'No completed games'}</li>)}</ul>
         </section>}
-        <ul className="panel mt-5 divide-y divide-[var(--line)] px-4">{reviews.map(review => {
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+          <GameSpeedFilter value={mode} change={setMode} />
+          <p role="status" className="text-sm text-[var(--muted)]">{visibleReviews.length} {visibleReviews.length === 1 ? 'review' : 'reviews'}</p>
+        </div>
+        {visibleReviews.length ? <ul key={mode} tabIndex={0} aria-label="Saved reviews" className="panel profile-scroll-list mt-2 divide-y divide-[var(--line)] px-4">{visibleReviews.map(review => {
           const opponent = review.side === 'w' ? review.game.black.name : review.game.white.name;
           return <li key={review.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div><Link className="underline" href={'/review/' + review.id}>vs {opponent}</Link>
-              <p>{review.game.result} · {average(mySummary(review).accuracy, '%')} accuracy · {mySummary(review).counts.Blunder ?? 0} blunders</p></div>
+              <p className="text-sm text-[var(--muted)]">{gameSpeed(review.game)} · {review.game.result} · {average(mySummary(review).accuracy, '%')} accuracy · {mySummary(review).counts.Blunder ?? 0} blunders</p></div>
             {selected === review.id ? <div className="flex flex-wrap items-center gap-2">
               <span>Delete this review?</span>
               <button className="control" disabled={deleting} onClick={() => remove(review.id)}>Confirm deletion</button>
               <button className="control" disabled={deleting} onClick={() => setSelected(undefined)}>Cancel</button>
             </div> : <button className="control" onClick={() => setSelected(review.id)}>Delete review</button>}
           </li>;
-        })}</ul>
+        })}</ul> : <p className="panel mt-2 p-4">No saved reviews for this mode.</p>}
       </>}
     </>}
   </main>;

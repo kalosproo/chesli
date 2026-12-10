@@ -323,3 +323,5 @@ body {
   .analytics-columns { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .tactics-boards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+.profile-scroll-list { max-height: min(24rem, 55vh); overflow-y: auto; scrollbar-gutter: stable; scrollbar-color: #81978b var(--field); scroll-padding-block: .5rem; }
+.profile-scroll-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
