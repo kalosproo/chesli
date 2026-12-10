@@ -10,8 +10,11 @@ export function formatTimeControl(value: string) {
     const [, moves, base, increment] = match;
     const seconds = Number(base);
     const days = seconds / 86400;
+    const minutes = durationNumber.format(seconds / 60);
+    if (moves === '1' && days >= 1 && !Number(increment)) return durationNumber.format(days) + (days === 1 ? ' day' : ' days');
+    if (!moves && Number(increment) > 0) return minutes + ' + ' + Number(increment);
     const duration = moves && days >= 1 ? durationNumber.format(days) + (days === 1 ? ' day' : ' days') :
-      durationNumber.format(seconds / 60) + ' min';
+      minutes + ' min';
     const limit = moves ? ' / ' + moves + (moves === '1' ? ' move' : ' moves') : '';
     return duration + limit + (Number(increment) > 0 ? ' + ' + Number(increment) + ' sec/move' : '');
   }).filter(Boolean).join(' + ');
