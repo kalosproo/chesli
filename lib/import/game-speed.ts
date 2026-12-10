@@ -1,6 +1,22 @@
 export const gameSpeeds = ['Bullet', 'Blitz', 'Rapid', 'Classical', 'Daily', 'Unknown'] as const;
 export type GameSpeed = typeof gameSpeeds[number];
 
+const durationNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+
+export function formatTimeControl(value: string) {
+  return value.trim().split(':').map(stage => {
+    const match = /^(?:(\d+)\/)?(\d+)(?:\+(\d+))?$/.exec(stage);
+    if (!match) return '';
+    const [, moves, base, increment] = match;
+    const seconds = Number(base);
+    const days = seconds / 86400;
+    const duration = moves && days >= 1 ? durationNumber.format(days) + (days === 1 ? ' day' : ' days') :
+      durationNumber.format(seconds / 60) + ' min';
+    const limit = moves ? ' / ' + moves + (moves === '1' ? ' move' : ' moves') : '';
+    return duration + limit + (Number(increment) > 0 ? ' + ' + Number(increment) + ' sec/move' : '');
+  }).filter(Boolean).join(' + ');
+}
+
 export function gameSpeed(game: { speed?: string; timeControl: string }): GameSpeed {
   const declared = game.speed?.toLowerCase();
   if (declared === 'ultrabullet' || declared === 'hyperbullet') return 'Bullet';

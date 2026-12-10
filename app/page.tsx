@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { formatTimeControl } from '../lib/import/game-speed';
 import { useRouter } from 'next/navigation';
 import { Chess } from 'chess.js';
 import { parsePgn, userSide, type ImportedGame } from '../lib/import/pgn';
@@ -233,7 +234,7 @@ export default function Home() {
         const name = ({ name, rating }: ImportedGame['white']) => rating ? name + ' (' + rating + ')' : name;
         return <li key={index} className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div className="min-w-0 break-words"><p>{name(game.white)} vs {name(game.black)}</p>
-            <p className="text-sm text-[var(--muted)]">{[game.result, game.timeControl, game.date, game.opening].filter(Boolean).join(' · ')}</p></div>
+            <p className="text-sm text-[var(--muted)]">{[game.result, formatTimeControl(game.timeControl), game.date, game.opening].filter(Boolean).join(' · ')}</p></div>
           {detected ? <p className="text-sm font-semibold text-[var(--accent)]">You played {detected === 'w' ? 'White' : 'Black'}</p> :
           <label className="flex items-center gap-2">Which side are you?
             <select className="control" value={side} onChange={event => setSides({ ...sides, [index]: event.target.value === 'b' ? 'b' : 'w' })}>

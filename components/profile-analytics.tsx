@@ -5,6 +5,8 @@ import { profileGame, summarizeProfile, type ProfileGame } from '../lib/review/p
 import type { SavedReview } from '../lib/store/history';
 import type { OpeningBook } from '../lib/review/review-game';
 import { TacticsCollection } from './tactics-collection';
+import { GameSpeedFilter } from './game-speed-filter';
+import { gameSpeed, type GameSpeed } from '../lib/import/game-speed';
 
 const sections = ['Overview', 'Blunders', 'Tactics', 'Conversion', 'Clock', 'Openings'] as const;
 const sectionIcons: Record<typeof sections[number], string> = {
@@ -55,10 +57,12 @@ function ReviewList({ games, detail }: { games: ProfileGame[]; detail: (game: Pr
 export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
   const [section, setSection] = useState<(typeof sections)[number]>('Overview');
   const [period, setPeriod] = useState('90');
+  const [mode, setMode] = useState<GameSpeed | ''>('');
   const [trend, setTrend] = useState<'accuracy' | 'rating'>('accuracy');
   const [activityDay, setActivityDay] = useState<string>();
   const [book, setBook] = useState<OpeningBook>();
-  const needsBook = section === 'Openings' && !book && reviews.some(review => !review.game.opening);
+  const matchingReviews = useMemo(() => reviews.filter(review => !mode || gameSpeed(review.game) === mode), [reviews, mode]);
+  const needsBook = section === 'Openings' && !book && matchingReviews.some(review => !review.game.opening);
   useEffect(() => {
     if (!needsBook) return;
     const controller = new AbortController();
@@ -67,7 +71,9 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
       .catch(() => { if (!controller.signal.aborted) setBook({}); });
     return () => controller.abort();
   }, [needsBook]);
-  const all = useMemo(() => reviews.map(review => profileGame(review, book)).sort((a, b) => b.savedAt - a.savedAt), [reviews, book]);
+  const all = useMemo(() => matchingReviews.map(review => profileGame(review, book)).sort((a, b) => b.savedAt - a.savedAt), [matchingReviews, book]);
+  const latest = reviews[0];
+  const player = latest?.side === 'w' ? latest.game.white.name : latest?.game.black.name;
   const today = utcDay();
   const cutoff = period === 'all' ? 0 : Date.parse(offsetDay(today, 1 - Number(period)) + 'T00:00:00Z');
   const games = all.filter(game => game.savedAt >= cutoff);
@@ -85,23 +91,26 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
 
   return <section className="analytics-dashboard" aria-labelledby="analytics-title">
     <header className="panel analytics-head">
-      <div className="analytics-identity"><span className="analytics-monogram" aria-hidden="true">{(all[0]?.player ?? 'C').slice(0, 2).toUpperCase()}</span>
+      <div className="analytics-identity"><span className="analytics-monogram" aria-hidden="true">{(player ?? 'C').slice(0, 2).toUpperCase()}</span>
         <div><h2 id="analytics-title" className="section-title">Game analytics</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{all[0]?.player && all[0].player + ' · '}{games.length} saved {games.length === 1 ? 'review' : 'reviews'} in this period</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">{player && player + ' · '}{games.length} saved {games.length === 1 ? 'review' : 'reviews'} in this period</p>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+      <GameSpeedFilter value={mode} change={setMode} />
       <label className="flex flex-wrap items-center gap-2 text-sm">Review period
         <select className="control" value={period} onChange={event => setPeriod(event.target.value)}>
           <option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all">All time</option>
         </select>
       </label>
+      </div>
     </header>
     <nav aria-label="Analytics sections" className="analytics-sections">
       {sections.map(name => <button key={name} className="control" type="button" aria-current={name === section ? 'page' : undefined}
         onClick={() => setSection(name)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
           strokeLinecap="round" strokeLinejoin="round"><path d={sectionIcons[name]} /></svg>{name}</button>)}
     </nav>
-    {!games.length ? <div className="panel p-5"><p>No saved reviews in this period.</p>
+    {!games.length ? <div className="panel p-5"><p>No saved {mode ? mode + ' ' : ''}reviews in this period.</p>
       <Link className="mt-2 inline-block underline" href="/">Import a game</Link></div> : <>
       {section === 'Overview' && <>
         <section className="panel analytics-card" aria-label="Performance trends">
@@ -152,7 +161,7 @@ export function ProfileAnalytics({ reviews }: { reviews: SavedReview[] }) {
         <Metrics values={[[ 'Brilliant moves', sum(games, 'brilliant')], ['Great moves', sum(games, 'great')], ['Missed chances', sum(games, 'misses')], ['Checkmates played', sum(games, 'mates')]]} />
         <ReviewList games={games.filter(game => game.brilliant + game.great + game.misses + game.mates > 0)}
           detail={game => game.brilliant + ' brilliant · ' + game.great + ' great · ' + game.misses + ' missed · ' + game.mates + ' mates'} />
-      </section><TacticsCollection reviews={reviews.filter(review => review.savedAt >= cutoff)} /></>}
+      </section><TacticsCollection key={mode + ':' + period} reviews={matchingReviews.filter(review => review.savedAt >= cutoff)} /></>}
       {section === 'Conversion' && <section className="panel analytics-card" aria-label="Advantage conversion">
         <header><h3>Turning advantages into wins</h3></header>
         <p className="text-sm text-[var(--muted)]">Completed games where a saved evaluation reached 80% expected score for your side.</p>
