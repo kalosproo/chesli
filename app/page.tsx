@@ -24,6 +24,7 @@ type ImportReturn = {
   sides: Record<number, 'w' | 'b'>;
   importedUser: string;
   mode?: GameSpeed | '';
+  timing?: string;
   scroll: number;
   index: number;
 };
@@ -79,8 +80,15 @@ export default function Home() {
   }
   const [games, setGames] = useState<ImportedGame[]>();
   const [mode, setMode] = useState<GameSpeed | ''>('');
-  const visibleGames = (games ?? []).map((game, index) => ({ game, index, speed: gameSpeed(game) }))
-    .filter(item => !mode || item.speed === mode);
+  const [timing, setTiming] = useState('');
+  const modeGames = (games ?? []).map((game, index) => ({
+    game, index, speed: gameSpeed(game), control: game.timeControl.trim().replace(/\+0+(?=:|$)/g, ''),
+  })).filter(item => !mode || item.speed === mode);
+  const timeOptions = [...new Set(modeGames.map(item => item.control))]
+    .map(control => ({ control, label: formatTimeControl(control) }))
+    .filter(item => item.label)
+    .sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+  const visibleGames = timing ? modeGames.filter(item => item.control === timing) : modeGames;
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const resultsPanel = useRef<HTMLElement>(null);
   const returnPosition = useRef<Pick<ImportReturn, 'scroll' | 'index'>>(null);
@@ -102,6 +110,7 @@ export default function Home() {
         setSides(saved.sides);
         setImportedUser(saved.importedUser);
         setMode(saved.mode ?? '');
+        setTiming(saved.timing ?? '');
         setGames(saved.games);
       } catch { clearImportReturn(); }
     });
@@ -134,6 +143,7 @@ export default function Home() {
     setError('');
     setGames(undefined);
     setMode('');
+    setTiming('');
     setSides({});
     try {
       if (source === 'pgn') {
@@ -161,7 +171,7 @@ export default function Home() {
       return;
     }
     if (games) {
-      const saved: ImportReturn = { source, pgn, usernameOverride, games, sides, importedUser, mode, index, scroll: window.scrollY };
+      const saved: ImportReturn = { source, pgn, usernameOverride, games, sides, importedUser, mode, timing, index, scroll: window.scrollY };
       try { sessionStorage.setItem(importReturnKey, JSON.stringify(saved)); }
       catch { clearImportReturn(); }
     }
@@ -229,16 +239,24 @@ export default function Home() {
     {games && <section ref={resultsPanel} className="panel min-w-0 px-4 sm:px-6" aria-labelledby="import-results-title">
       <header className="flex flex-wrap items-baseline justify-between gap-2 py-4">
         <h2 ref={resultsHeading} id="import-results-title" tabIndex={-1} className="section-title">Imported games</h2>
-        {games.length > 0 && <p role="status" className="text-sm font-semibold text-[var(--accent)]">{mode ?
+        {games.length > 0 && <p role="status" className="text-sm font-semibold text-[var(--accent)]">{mode || timing ?
           visibleGames.length + ' of ' + games.length + ' games shown' :
           games.length + (games.length === 1 ? ' game ready to review' : ' games ready to review')}</p>}
       </header>
-      {games.length > 0 && <div className="pb-3"><GameSpeedFilter value={mode} change={setMode} /></div>}
+      {games.length > 0 && <div className="flex flex-wrap items-center gap-3 pb-3">
+        <GameSpeedFilter value={mode} change={value => { setMode(value); setTiming(''); }} />
+        <label className="flex flex-wrap items-center gap-2 text-sm">Time control
+          <select className="control" value={timing} disabled={!timeOptions.length} onChange={event => setTiming(event.target.value)}>
+            <option value="">All timings</option>
+            {timeOptions.map(({ control, label }) => <option key={control} value={control}>{label}</option>)}
+          </select>
+        </label>
+      </div>}
       {error && <p role="alert" className="pb-3 text-[#ffb9ac]">{error}</p>}
       {games.length === 0 ? <p className="border-t border-[var(--line)] py-4 text-sm text-[var(--muted)]">
         No games found. Check the username and try again.
       </p> : !visibleGames.length ? <p className="border-t border-[var(--line)] py-4 text-sm text-[var(--muted)]">
-        No imported games match this mode.
+        No imported games match these filters.
       </p> : <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)]" aria-label="Imported games">
       {visibleGames.map(({ game, index, speed }) => {
         const detected = userSide(game, importedUser);
